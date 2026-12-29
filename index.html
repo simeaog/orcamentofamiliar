@@ -3,7 +3,12 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>Orçamento Familiar IDEC — Edição Pública & Multi-usuário</title>
+  <meta name="theme-color" content="#166146" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="Orçamento Familiar" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <title>Orçamento Familiar — Multi-usuário</title>
 
   <!-- Tailwind CSS via CDN -->
   <script src="https://cdn.tailwindcss.com"></script>
@@ -92,7 +97,7 @@
         <div class="w-14 h-14 mx-auto mb-3 rounded-2xl bg-brand-50 text-brand-600 flex items-center justify-center shadow-sm">
           <i data-lucide="wallet" class="w-7 h-7"></i>
         </div>
-        <h1 class="font-display font-extrabold text-2xl text-slate-900">Orçamento Familiar IDEC</h1>
+        <h1 class="font-display font-extrabold text-2xl text-slate-900">Orçamento Familiar</h1>
         <p class="text-xs font-medium text-slate-500 mt-1">Edição Pública &amp; Multi-usuário • Transparência total em família</p>
       </div>
 
@@ -247,7 +252,7 @@
             <i data-lucide="wallet" class="w-5 h-5"></i>
           </div>
           <div class="leading-tight">
-            <span class="font-display font-bold text-sm sm:text-base text-slate-900 block">Orçamento IDEC</span>
+            <span class="font-display font-bold text-sm sm:text-base text-slate-900 block">Orçamento Familiar</span>
             <span id="cloud-status-badge" class="text-[11px] font-medium text-slate-500">Salvo localmente</span>
           </div>
         </div>
@@ -261,8 +266,12 @@
           <button onclick="switchTab('config')" data-nav="config" class="nav-btn-desktop px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all text-slate-600 hover:text-slate-900">Config</button>
         </nav>
 
-        <!-- Usuário logado + Sair -->
+        <!-- Notificações + Usuário logado + Sair -->
         <div class="flex items-center gap-2">
+          <button onclick="openNotificationsModal()" title="Notificações e Lembretes" class="relative p-2 rounded-xl bg-slate-100 hover:bg-brand-50 text-slate-600 hover:text-brand-700 transition-colors">
+            <i data-lucide="bell" class="w-4 h-4"></i>
+            <span id="notif-badge" class="hidden absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-rose-600 text-white text-[9px] font-extrabold flex items-center justify-center">0</span>
+          </button>
           <div id="header-user-pill" class="px-2.5 py-1.5 rounded-xl bg-brand-50 text-brand-700 text-xs font-bold flex items-center gap-1.5">
             <span id="header-user-avatar" class="w-5 h-5 rounded-full flex items-center justify-center text-white"></span>
             <span id="header-user-name">Usuário</span>
@@ -279,6 +288,8 @@
 
       <!-- ==================== ABA 1: DASHBOARD ==================== -->
       <section id="tab-dashboard" class="tab-section fade-in space-y-5">
+        <!-- Alertas de Vencimento / Confirmação Pendente -->
+        <div id="dash-pending-banner" class="hidden space-y-2"></div>
         <div class="flex flex-wrap items-center justify-between gap-3">
           <div class="flex items-center gap-2 bg-white px-3 py-2 rounded-xl border border-slate-200 shadow-2xs">
             <i data-lucide="calendar" class="w-4 h-4 text-brand-600"></i>
@@ -308,6 +319,15 @@
               <span>Fatura Cartões (Mês)</span><i data-lucide="credit-card" class="w-4 h-4 text-rose-600"></i>
             </div>
             <div id="kpi-card-bill" class="font-display font-extrabold text-lg sm:text-2xl text-rose-600">R$ 0,00</div>
+          </div>
+          <div class="bg-indigo-50 p-4 rounded-2xl border border-indigo-200 col-span-2 lg:col-span-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="flex items-center gap-2 text-xs font-semibold text-indigo-700">
+                <i data-lucide="piggy-bank" class="w-4 h-4 text-indigo-600"></i>
+                <span>Total em Investimentos / Poupança</span>
+              </div>
+              <div id="kpi-invest-balance" class="font-display font-extrabold text-lg sm:text-2xl text-indigo-900">R$ 0,00</div>
+            </div>
           </div>
           <div class="bg-emerald-50 p-4 rounded-2xl border border-emerald-200">
             <div class="flex items-center justify-between text-xs font-semibold text-emerald-700 mb-1">
@@ -372,7 +392,7 @@
             <div class="h-64 relative"><canvas id="chart-inc-exp"></canvas></div>
           </div>
           <div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-2xs">
-            <h3 class="font-display font-bold text-sm text-slate-800 mb-3">Despesas por Grupo IDEC</h3>
+            <h3 class="font-display font-bold text-sm text-slate-800 mb-3">Despesas por Grupo</h3>
             <div class="h-64 relative"><canvas id="chart-groups"></canvas></div>
           </div>
         </div>
@@ -385,10 +405,11 @@
           <p class="text-xs text-slate-500 mb-4">Registrando em nome de <strong id="launch-user-label" class="text-brand-700">Usuário</strong></p>
 
           <!-- Seletor dos 3 modos -->
-          <div class="grid grid-cols-3 gap-1.5 p-1 bg-slate-100 rounded-2xl mb-5">
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-1.5 p-1 bg-slate-100 rounded-2xl mb-5">
             <button type="button" onclick="setLaunchMode('regular')" id="mode-btn-regular" class="py-2 rounded-xl text-xs font-bold bg-white text-brand-700 shadow-xs transition-all">Comum / Recorrente</button>
             <button type="button" onclick="setLaunchMode('card')" id="mode-btn-card" class="py-2 rounded-xl text-xs font-bold text-slate-600 transition-all">Compra Cartão</button>
-            <button type="button" onclick="setLaunchMode('loan')" id="mode-btn-loan" class="py-2 rounded-xl text-xs font-bold text-slate-600 transition-all">Novo Empréstimo</button>
+            <button type="button" onclick="setLaunchMode('loan')" id="mode-btn-loan" class="py-2 rounded-xl text-xs font-bold text-slate-600 transition-all">Empréstimo</button>
+            <button type="button" onclick="setLaunchMode('invest')" id="mode-btn-invest" class="py-2 rounded-xl text-xs font-bold text-slate-600 transition-all">Investimento</button>
           </div>
 
           <!-- MODO 1: COMUM / RECORRENTE -->
@@ -411,7 +432,7 @@
 
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label class="block text-xs font-bold text-slate-600 mb-1">Grupo IDEC</label>
+                <label class="block text-xs font-bold text-slate-600 mb-1">Grupo</label>
                 <select id="reg-group" onchange="populateRegSubcategories()" required class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm bg-white"></select>
               </div>
               <div>
@@ -430,9 +451,22 @@
                 <input id="reg-recurring" type="checkbox" onchange="toggleRegRecurringDay()" class="w-4 h-4 accent-sky-600 rounded" />
                 <span>Recorrente mensal (projeta 12 meses à frente)</span>
               </label>
-              <div id="reg-due-day-wrap" class="hidden">
-                <label class="block text-xs font-semibold text-sky-800 mb-1">Dia de vencimento / recebimento (1 a 31)</label>
-                <input id="reg-due-day" type="number" min="1" max="31" value="5" class="w-32 px-3 py-1.5 rounded-lg border border-sky-300 text-sm font-bold bg-white" />
+              <div id="reg-due-day-wrap" class="hidden space-y-2.5 pt-1">
+                <div>
+                  <label class="block text-xs font-semibold text-sky-800 mb-1">Dia de vencimento / recebimento (1 a 31)</label>
+                  <input id="reg-due-day" type="number" min="1" max="31" value="5" class="w-32 px-3 py-1.5 rounded-lg border border-sky-300 text-sm font-bold bg-white" />
+                </div>
+                <div class="space-y-1 text-xs text-sky-900">
+                  <div class="font-bold">Comportamento no vencimento (individual deste lançamento):</div>
+                  <label class="flex items-center gap-2 cursor-pointer">
+                    <input type="radio" name="reg-post-mode" value="confirm" checked class="accent-sky-600" />
+                    <span><strong>Solicitar confirmação</strong> (notifica e só efetiva no saldo ao confirmar)</span>
+                  </label>
+                  <label class="flex items-center gap-2 cursor-pointer">
+                    <input type="radio" name="reg-post-mode" value="auto" class="accent-sky-600" />
+                    <span><strong>Automático</strong> (notifica e já soma/debita na data)</span>
+                  </label>
+                </div>
               </div>
             </div>
 
@@ -454,7 +488,7 @@
 
             <div>
               <label class="block text-xs font-bold text-slate-600 mb-1">Qual Cartão de Crédito?</label>
-              <select id="card-select" required class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-bold bg-white"></select>
+              <select id="card-select" onchange="suggestCardFirstMonth()" required class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-bold bg-white"></select>
             </div>
 
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -471,7 +505,7 @@
               </div>
             </div>
 
-            <div class="grid grid-cols-3 gap-2.5">
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
               <div>
                 <label class="block text-xs font-bold text-slate-600 mb-1">Parcela Atual</label>
                 <input id="card-curr-inst" type="number" min="1" max="60" value="1" required class="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-sm font-bold" />
@@ -481,6 +515,10 @@
                 <input id="card-total-inst" type="number" min="1" max="60" value="1" required class="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-sm font-bold" />
               </div>
               <div>
+                <label class="block text-xs font-bold text-slate-600 mb-1">Data da Compra</label>
+                <input id="card-purchase-date" type="date" onchange="suggestCardFirstMonth()" required class="w-full px-2 py-2.5 rounded-xl border border-slate-300 text-xs font-bold" />
+              </div>
+              <div>
                 <label class="block text-xs font-bold text-slate-600 mb-1">1ª Fatura (Mês)</label>
                 <input id="card-first-month" type="month" required class="w-full px-2 py-2.5 rounded-xl border border-slate-300 text-xs font-bold" />
               </div>
@@ -488,7 +526,7 @@
 
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label class="block text-xs font-bold text-slate-600 mb-1">Grupo IDEC</label>
+                <label class="block text-xs font-bold text-slate-600 mb-1">Grupo</label>
                 <select id="card-group" onchange="populateCardSubcategories()" required class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm bg-white"></select>
               </div>
               <div>
@@ -548,6 +586,53 @@
               Registrar Entrada + Gerar Parcelas
             </button>
           </form>
+          <!-- MODO 4: INVESTIMENTO / POUPANÇA -->
+          <form id="form-invest" onsubmit="handleInvestSubmit(event)" class="hidden space-y-4">
+            <div class="p-3.5 rounded-2xl bg-indigo-50 border border-indigo-200 text-xs text-indigo-900">
+              Registre <strong>aportes</strong> (poupança, CDB, Tesouro, ações) ou <strong>resgates</strong>. O valor entra ou sai do seu saldo de investimentos sem distorcer as despesas do mês.
+            </div>
+            <div class="grid grid-cols-2 gap-2 p-1 bg-slate-100 rounded-xl">
+              <button type="button" id="btn-inv-deposit" onclick="setInvestOp('deposit')" class="py-2 rounded-lg text-xs font-bold bg-indigo-600 text-white">Aporte (+)</button>
+              <button type="button" id="btn-inv-withdraw" onclick="setInvestOp('withdraw')" class="py-2 rounded-lg text-xs font-bold text-slate-600">Resgate (-)</button>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label class="block text-xs font-bold text-slate-600 mb-1">Valor (R$)</label>
+                <input id="inv-amount" type="number" step="0.01" min="0.01" required placeholder="0,00" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-base font-bold" />
+              </div>
+              <div>
+                <label class="block text-xs font-bold text-slate-600 mb-1">Data</label>
+                <input id="inv-date" type="date" required class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-medium" />
+              </div>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label class="block text-xs font-bold text-slate-600 mb-1">Tipo</label>
+                <select id="inv-kind" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm bg-white">
+                  <option value="Poupança">Poupança</option>
+                  <option value="CDB / RDB">CDB / RDB</option>
+                  <option value="Tesouro Direto">Tesouro Direto</option>
+                  <option value="Ações / FIIs">Ações / FIIs</option>
+                  <option value="Reserva de Emergência">Reserva de Emergência</option>
+                  <option value="Outros Investimentos">Outros Investimentos</option>
+                </select>
+              </div>
+              <div>
+                <label class="block text-xs font-bold text-slate-600 mb-1">Origem / Destino</label>
+                <select id="inv-source" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm bg-white">
+                  <option value="TR">Conta Corrente (Transferência / PIX)</option>
+                  <option value="DI">Dinheiro / Carteira</option>
+                </select>
+              </div>
+            </div>
+            <div>
+              <label class="block text-xs font-bold text-slate-600 mb-1">Descrição</label>
+              <input id="inv-desc" type="text" placeholder="Ex: Aporte mensal reserva, CDB Nubank..." class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm" />
+            </div>
+            <button type="submit" class="w-full py-3.5 rounded-2xl bg-indigo-600 hover:bg-indigo-700 text-white font-display font-bold text-sm shadow-md">
+              Salvar Movimentação de Investimento
+            </button>
+          </form>
         </div>
       </section>
 
@@ -589,7 +674,7 @@
       <!-- ==================== ABA 4: SIMULADOR (MULTI-MÊS) ==================== -->
       <section id="tab-simulator" class="tab-section hidden fade-in space-y-5">
         <div class="print-only border-b-2 border-slate-900 pb-3 mb-4">
-          <h1 class="font-display font-extrabold text-2xl text-slate-900">Relatório de Simulação — Orçamento Familiar IDEC</h1>
+          <h1 class="font-display font-extrabold text-2xl text-slate-900">Relatório de Simulação — Orçamento Familiar</h1>
           <p id="print-subtitle" class="text-xs text-slate-600 mt-1">Cenário hipotético 100% isolado do orçamento real</p>
         </div>
 
@@ -704,136 +789,186 @@
       </section>
 
       <!-- ==================== ABA 5: CONFIGURAÇÕES ==================== -->
-      <section id="tab-config" class="tab-section hidden fade-in space-y-5 max-w-4xl mx-auto">
-        <!-- Usuários & PINs -->
-        <div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-2xs space-y-4">
-          <h3 class="font-display font-bold text-base text-slate-900 flex items-center gap-2">
-            <i data-lucide="users" class="w-4 h-4 text-brand-600"></i> Usuários, PINs &amp; Saldos Iniciais Individuais
-          </h3>
-          <div id="cfg-users-list" class="space-y-2.5"></div>
-
-          <form id="cfg-add-user-form" onsubmit="handleAddUser(event)" class="pt-3 border-t border-slate-100 grid grid-cols-2 sm:grid-cols-12 gap-2.5 items-end">
-            <div class="col-span-2 sm:col-span-3">
-              <label class="block text-[11px] font-bold text-slate-600 mb-1">Nome</label>
-              <input id="cfg-u-name" type="text" required placeholder="Ex: Pedro" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs" />
-            </div>
-            <div class="sm:col-span-2">
-              <label class="block text-[11px] font-bold text-slate-600 mb-1">PIN (6 díg.)</label>
-              <input id="cfg-u-pin" type="password" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required placeholder="123456" class="w-full px-2.5 py-2 rounded-xl border border-slate-300 text-xs font-bold text-center" />
-            </div>
-            <div class="sm:col-span-2">
-              <label class="block text-[11px] font-bold text-slate-600 mb-1">Cor do Avatar</label>
-              <input id="cfg-u-color" type="color" value="#2563EB" class="w-full h-[34px] rounded-xl border border-slate-300 cursor-pointer" />
-            </div>
-            <div class="sm:col-span-2">
-              <label class="block text-[11px] font-bold text-slate-600 mb-1">Conta (R$)</label>
-              <input id="cfg-u-bank" type="number" step="0.01" value="0" class="w-full px-2.5 py-2 rounded-xl border border-slate-300 text-xs font-bold" />
-            </div>
-            <div class="sm:col-span-2">
-              <label class="block text-[11px] font-bold text-slate-600 mb-1">Carteira (R$)</label>
-              <input id="cfg-u-wallet" type="number" step="0.01" value="0" class="w-full px-2.5 py-2 rounded-xl border border-slate-300 text-xs font-bold" />
-            </div>
-            <div class="col-span-2 sm:col-span-1">
-              <button type="submit" class="w-full py-2 rounded-xl bg-brand-600 text-white text-xs font-bold">+</button>
-            </div>
-          </form>
-        </div>
-
-        <!-- Cartões de Crédito -->
-        <div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-2xs space-y-4">
-          <h3 class="font-display font-bold text-base text-slate-900 flex items-center gap-2">
-            <i data-lucide="credit-card" class="w-4 h-4 text-rose-600"></i> Cartões de Crédito &amp; Limites
-          </h3>
-          <div id="cfg-cards-list" class="grid grid-cols-1 sm:grid-cols-2 gap-3"></div>
-
-          <form onsubmit="handleAddCard(event)" class="pt-3 border-t border-slate-100 grid grid-cols-2 sm:grid-cols-12 gap-2.5 items-end">
-            <div class="col-span-2 sm:col-span-3">
-              <label class="block text-[11px] font-bold text-slate-600 mb-1">Nome do Cartão</label>
-              <input id="cfg-cc-name" type="text" required placeholder="Ex: Nubank, Itaú..." class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs" />
-            </div>
-            <div class="sm:col-span-2">
-              <label class="block text-[11px] font-bold text-slate-600 mb-1">Dono</label>
-              <select id="cfg-cc-owner" class="w-full px-2 py-2 rounded-xl border border-slate-300 text-xs bg-white"></select>
-            </div>
-            <div class="sm:col-span-3">
-              <label class="block text-[11px] font-bold text-slate-600 mb-1">Limite Total (R$)</label>
-              <input id="cfg-cc-limit" type="number" step="0.01" min="1" required placeholder="2000" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-bold" />
-            </div>
-            <div class="sm:col-span-1">
-              <label class="block text-[11px] font-bold text-slate-600 mb-1">Fech.</label>
-              <input id="cfg-cc-close" type="number" min="1" max="31" value="5" class="w-full px-2 py-2 rounded-xl border border-slate-300 text-xs font-bold" />
-            </div>
-            <div class="sm:col-span-1">
-              <label class="block text-[11px] font-bold text-slate-600 mb-1">Venc.</label>
-              <input id="cfg-cc-due" type="number" min="1" max="31" value="12" class="w-full px-2 py-2 rounded-xl border border-slate-300 text-xs font-bold" />
-            </div>
-            <div class="col-span-2 sm:col-span-2">
-              <button type="submit" class="w-full py-2 rounded-xl bg-rose-600 text-white text-xs font-bold">Adicionar Cartão</button>
-            </div>
-          </form>
-        </div>
-
-        <!-- Sincronização Google Apps Script & Link de Convite -->
-        <div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-2xs space-y-3">
-          <div class="flex items-center justify-between flex-wrap gap-2">
-            <h3 class="font-display font-bold text-base text-slate-900 flex items-center gap-2">
-              <i data-lucide="cloud" class="w-4 h-4 text-sky-600"></i> Sincronização Nuvem / Família (Google Apps Script)
-            </h3>
-            <button onclick="openSheetsGuideModal()" class="text-xs font-bold text-brand-700 hover:underline">Ver Guia &amp; Código</button>
+      <section id="tab-config" class="tab-section hidden fade-in space-y-3 max-w-4xl mx-auto">
+        <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-2xs flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 class="font-display font-extrabold text-lg text-slate-900">Configurações</h2>
+            <p class="text-xs text-slate-500">Toque em cada tópico abaixo para expandir ou recolher.</p>
           </div>
-          <input id="cfg-script-url" type="url" placeholder="https://script.google.com/macros/s/.../exec" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs font-mono" />
-          <div class="flex flex-wrap gap-2">
-            <button onclick="saveScriptUrl()" class="px-3.5 py-2 rounded-xl bg-slate-900 text-white text-xs font-bold">Salvar URL</button>
-            <button onclick="testCloudConnection()" class="px-3.5 py-2 rounded-xl bg-sky-50 text-sky-700 border border-sky-200 text-xs font-bold">Testar Conexão</button>
-            <button onclick="pullFromCloud()" class="px-3.5 py-2 rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-200 text-xs font-bold">Baixar da Nuvem</button>
-            <button onclick="pushToCloud(false)" class="px-3.5 py-2 rounded-xl bg-indigo-50 text-indigo-700 border border-indigo-200 text-xs font-bold">Enviar p/ Nuvem</button>
-            <button onclick="copyFamilyInviteLink()" class="px-3.5 py-2 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-bold flex items-center gap-1.5">
-              <i data-lucide="link" class="w-3.5 h-3.5"></i> Copiar Link de Convite para Família
+          <span id="cfg-role-badge" class="px-3 py-1 rounded-full text-xs font-bold bg-slate-100 text-slate-700">Membro</span>
+        </div>
+
+        <!-- Acordeão 1: Usuários & Permissões -->
+        <details class="group bg-white rounded-2xl border border-slate-200 shadow-2xs overflow-hidden" open>
+          <summary class="cursor-pointer list-none px-5 py-4 flex items-center justify-between font-display font-bold text-sm sm:text-base text-slate-900 hover:bg-slate-50">
+            <span class="flex items-center gap-2"><i data-lucide="users" class="w-4 h-4 text-brand-600"></i> Usuários, PINs &amp; Saldos Iniciais</span>
+            <i data-lucide="chevron-down" class="w-4 h-4 text-slate-400 transition-transform group-open:rotate-180"></i>
+          </summary>
+          <div class="px-5 pb-5 pt-2 border-t border-slate-100 space-y-4">
+            <div id="cfg-users-list" class="space-y-2.5"></div>
+            <div id="cfg-nonadmin-note" class="hidden p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900">
+              Apenas usuários <strong>Administradores</strong> podem adicionar, remover usuários ou alterar permissões.
+            </div>
+            <form id="cfg-add-user-form" onsubmit="handleAddUser(event)" class="pt-3 border-t border-slate-100 grid grid-cols-2 sm:grid-cols-12 gap-2.5 items-end">
+              <div class="col-span-2 sm:col-span-3">
+                <label class="block text-[11px] font-bold text-slate-600 mb-1">Nome</label>
+                <input id="cfg-u-name" type="text" required placeholder="Ex: Pedro" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs" />
+              </div>
+              <div class="sm:col-span-2">
+                <label class="block text-[11px] font-bold text-slate-600 mb-1">PIN (6 díg.)</label>
+                <input id="cfg-u-pin" type="password" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required placeholder="123456" class="w-full px-2.5 py-2 rounded-xl border border-slate-300 text-xs font-bold text-center" />
+              </div>
+              <div class="sm:col-span-2">
+                <label class="block text-[11px] font-bold text-slate-600 mb-1">Cor</label>
+                <input id="cfg-u-color" type="color" value="#2563EB" class="w-full h-[34px] rounded-xl border border-slate-300 cursor-pointer" />
+              </div>
+              <div class="sm:col-span-2">
+                <label class="block text-[11px] font-bold text-slate-600 mb-1">Conta (R$)</label>
+                <input id="cfg-u-bank" type="number" step="0.01" value="0" class="w-full px-2.5 py-2 rounded-xl border border-slate-300 text-xs font-bold" />
+              </div>
+              <div class="sm:col-span-2">
+                <label class="block text-[11px] font-bold text-slate-600 mb-1">Carteira (R$)</label>
+                <input id="cfg-u-wallet" type="number" step="0.01" value="0" class="w-full px-2.5 py-2 rounded-xl border border-slate-300 text-xs font-bold" />
+              </div>
+              <div class="col-span-2 sm:col-span-1">
+                <button type="submit" class="w-full py-2 rounded-xl bg-brand-600 text-white text-xs font-bold">+</button>
+              </div>
+              <div class="col-span-2 sm:col-span-12">
+                <label class="inline-flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+                  <input id="cfg-u-admin" type="checkbox" class="accent-brand-600 rounded" />
+                  <span>Conceder permissão de <strong>Administrador</strong></span>
+                </label>
+              </div>
+            </form>
+          </div>
+        </details>
+
+        <!-- Acordeão 2: Cartões de Crédito -->
+        <details class="group bg-white rounded-2xl border border-slate-200 shadow-2xs overflow-hidden">
+          <summary class="cursor-pointer list-none px-5 py-4 flex items-center justify-between font-display font-bold text-sm sm:text-base text-slate-900 hover:bg-slate-50">
+            <span class="flex items-center gap-2"><i data-lucide="credit-card" class="w-4 h-4 text-rose-600"></i> Cartões de Crédito &amp; Limites</span>
+            <i data-lucide="chevron-down" class="w-4 h-4 text-slate-400 transition-transform group-open:rotate-180"></i>
+          </summary>
+          <div class="px-5 pb-5 pt-2 border-t border-slate-100 space-y-4">
+            <div id="cfg-cards-list" class="grid grid-cols-1 sm:grid-cols-2 gap-3"></div>
+            <form onsubmit="handleAddCard(event)" class="pt-3 border-t border-slate-100 grid grid-cols-2 sm:grid-cols-12 gap-2.5 items-end">
+              <div class="col-span-2 sm:col-span-3">
+                <label class="block text-[11px] font-bold text-slate-600 mb-1">Nome do Cartão</label>
+                <input id="cfg-cc-name" type="text" required placeholder="Ex: Nubank, Itaú..." class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs" />
+              </div>
+              <div class="sm:col-span-2">
+                <label class="block text-[11px] font-bold text-slate-600 mb-1">Dono</label>
+                <select id="cfg-cc-owner" class="w-full px-2 py-2 rounded-xl border border-slate-300 text-xs bg-white"></select>
+              </div>
+              <div class="sm:col-span-3">
+                <label class="block text-[11px] font-bold text-slate-600 mb-1">Limite Total (R$)</label>
+                <input id="cfg-cc-limit" type="number" step="0.01" min="1" required placeholder="2000" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-bold" />
+              </div>
+              <div class="sm:col-span-1">
+                <label class="block text-[11px] font-bold text-slate-600 mb-1">Fech.</label>
+                <input id="cfg-cc-close" type="number" min="1" max="31" value="5" class="w-full px-2 py-2 rounded-xl border border-slate-300 text-xs font-bold" />
+              </div>
+              <div class="sm:col-span-1">
+                <label class="block text-[11px] font-bold text-slate-600 mb-1">Venc.</label>
+                <input id="cfg-cc-due" type="number" min="1" max="31" value="12" class="w-full px-2 py-2 rounded-xl border border-slate-300 text-xs font-bold" />
+              </div>
+              <div class="col-span-2 sm:col-span-2">
+                <button type="submit" class="w-full py-2 rounded-xl bg-rose-600 text-white text-xs font-bold">Adicionar Cartão</button>
+              </div>
+            </form>
+          </div>
+        </details>
+
+        <!-- Acordeão 3: Notificações -->
+        <details class="group bg-white rounded-2xl border border-slate-200 shadow-2xs overflow-hidden">
+          <summary class="cursor-pointer list-none px-5 py-4 flex items-center justify-between font-display font-bold text-sm sm:text-base text-slate-900 hover:bg-slate-50">
+            <span class="flex items-center gap-2"><i data-lucide="bell-ring" class="w-4 h-4 text-indigo-600"></i> Notificações &amp; Alertas</span>
+            <i data-lucide="chevron-down" class="w-4 h-4 text-slate-400 transition-transform group-open:rotate-180"></i>
+          </summary>
+          <div class="px-5 pb-5 pt-3 border-t border-slate-100 space-y-3 text-xs">
+            <div class="flex flex-wrap items-center justify-between gap-3 p-4 rounded-2xl bg-indigo-50 border border-indigo-200">
+              <div class="space-y-1 max-w-xl">
+                <div class="font-bold text-indigo-900 text-sm">Notificações do Navegador / Celular</div>
+                <p class="text-indigo-800 leading-relaxed">Recomendamos ativar as notificações para uma experiência completa: você receberá lembretes na data de vencimento dos seus lançamentos programados (automáticos ou manuais) e alertas para acompanhar a movimentação financeira em família sem esquecer nenhuma conta.</p>
+              </div>
+              <button type="button" onclick="requestNotifPermission()" class="px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold shrink-0">Ativar Notificações</button>
+            </div>
+          </div>
+        </details>
+
+        <!-- Acordeão 4: Sincronização Nuvem -->
+        <details id="cfg-cloud-accordion" class="group bg-white rounded-2xl border border-slate-200 shadow-2xs overflow-hidden">
+          <summary class="cursor-pointer list-none px-5 py-4 flex items-center justify-between font-display font-bold text-sm sm:text-base text-slate-900 hover:bg-slate-50">
+            <span class="flex items-center gap-2"><i data-lucide="cloud" class="w-4 h-4 text-sky-600"></i> Sincronização Nuvem / Família (Google Sheets)</span>
+            <i data-lucide="chevron-down" class="w-4 h-4 text-slate-400 transition-transform group-open:rotate-180"></i>
+          </summary>
+          <div class="px-5 pb-5 pt-3 border-t border-slate-100 space-y-3">
+            <div class="flex items-center justify-between flex-wrap gap-2">
+              <span class="text-xs text-slate-500">A sincronização é feita automaticamente após o login e a cada 30 segundos.</span>
+              <button onclick="openSheetsGuideModal()" class="text-xs font-bold text-brand-700 hover:underline">Ver Guia &amp; Código</button>
+            </div>
+            <input id="cfg-script-url" type="url" placeholder="https://script.google.com/macros/s/.../exec" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs font-mono" />
+            <div class="flex flex-wrap gap-2">
+              <button onclick="saveScriptUrl()" class="px-3.5 py-2 rounded-xl bg-slate-900 text-white text-xs font-bold">Salvar URL</button>
+              <button onclick="testCloudConnection()" class="px-3.5 py-2 rounded-xl bg-sky-50 text-sky-700 border border-sky-200 text-xs font-bold">Testar Conexão</button>
+              <button onclick="pullFromCloud()" class="px-3.5 py-2 rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-200 text-xs font-bold">Baixar da Nuvem</button>
+              <button onclick="pushToCloud(false)" class="px-3.5 py-2 rounded-xl bg-indigo-50 text-indigo-700 border border-indigo-200 text-xs font-bold">Enviar p/ Nuvem</button>
+              <button onclick="copyFamilyInviteLink()" class="px-3.5 py-2 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-bold flex items-center gap-1.5">
+                <i data-lucide="link" class="w-3.5 h-3.5"></i> Copiar Link de Convite
+              </button>
+            </div>
+          </div>
+        </details>
+
+        <!-- Acordeão 5: Categorias -->
+        <details class="group bg-white rounded-2xl border border-slate-200 shadow-2xs overflow-hidden">
+          <summary class="cursor-pointer list-none px-5 py-4 flex items-center justify-between font-display font-bold text-sm sm:text-base text-slate-900 hover:bg-slate-50">
+            <span class="flex items-center gap-2"><i data-lucide="tags" class="w-4 h-4 text-amber-600"></i> Categorias &amp; Subcategorias</span>
+            <i data-lucide="chevron-down" class="w-4 h-4 text-slate-400 transition-transform group-open:rotate-180"></i>
+          </summary>
+          <div class="px-5 pb-5 pt-3 border-t border-slate-100 space-y-4">
+            <form onsubmit="addCustomSubcategory(event)" class="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end">
+              <div class="sm:col-span-4">
+                <label class="block text-[11px] font-bold text-slate-600 mb-1">Grupo</label>
+                <select id="cfg-cat-group" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white"></select>
+              </div>
+              <div class="sm:col-span-2">
+                <label class="block text-[11px] font-bold text-slate-600 mb-1">Código</label>
+                <input id="cfg-cat-code" type="text" required placeholder="M13" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-bold uppercase" />
+              </div>
+              <div class="sm:col-span-4">
+                <label class="block text-[11px] font-bold text-slate-600 mb-1">Nome</label>
+                <input id="cfg-cat-name" type="text" required placeholder="Ex: Streaming" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs" />
+              </div>
+              <div class="sm:col-span-2">
+                <button type="submit" class="w-full py-2 rounded-xl bg-brand-600 text-white text-xs font-bold">Adicionar</button>
+              </div>
+            </form>
+            <div id="cfg-categories-list" class="max-h-72 overflow-y-auto space-y-2 pr-1"></div>
+          </div>
+        </details>
+
+        <!-- Acordeão 6: Backup & Reset (Admin) -->
+        <details id="cfg-backup-accordion" class="group bg-white rounded-2xl border border-slate-200 shadow-2xs overflow-hidden">
+          <summary class="cursor-pointer list-none px-5 py-4 flex items-center justify-between font-display font-bold text-sm sm:text-base text-slate-900 hover:bg-slate-50">
+            <span class="flex items-center gap-2"><i data-lucide="database" class="w-4 h-4 text-slate-600"></i> Backup JSON &amp; Manutenção</span>
+            <i data-lucide="chevron-down" class="w-4 h-4 text-slate-400 transition-transform group-open:rotate-180"></i>
+          </summary>
+          <div class="px-5 pb-5 pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3">
+            <div class="flex flex-wrap gap-2">
+              <button onclick="exportBackupJSON()" class="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold flex items-center gap-1.5">
+                <i data-lucide="download" class="w-4 h-4"></i> Exportar JSON
+              </button>
+              <label class="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold flex items-center gap-1.5 cursor-pointer">
+                <i data-lucide="upload" class="w-4 h-4"></i> Importar JSON
+                <input type="file" accept=".json" onchange="importBackupJSON(event)" class="hidden" />
+              </label>
+            </div>
+            <button id="btn-reset-all" onclick="confirmClearAllData()" class="px-3.5 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-bold">
+              Resetar Todos os Dados
             </button>
           </div>
-          <p class="text-[11px] text-slate-500">Envie o <strong>Link de Convite</strong> para sua esposa/família: ao abrir, o app já se conecta automaticamente à sua planilha e exibe os avatares prontos para o PIN.</p>
-        </div>
-
-        <!-- Categorias IDEC -->
-        <div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-2xs space-y-4">
-          <h3 class="font-display font-bold text-base text-slate-900 flex items-center gap-2">
-            <i data-lucide="tags" class="w-4 h-4 text-amber-600"></i> Subcategorias IDEC
-          </h3>
-          <form onsubmit="addCustomSubcategory(event)" class="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end">
-            <div class="sm:col-span-4">
-              <label class="block text-[11px] font-bold text-slate-600 mb-1">Grupo</label>
-              <select id="cfg-cat-group" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white"></select>
-            </div>
-            <div class="sm:col-span-2">
-              <label class="block text-[11px] font-bold text-slate-600 mb-1">Código</label>
-              <input id="cfg-cat-code" type="text" required placeholder="M13" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-bold uppercase" />
-            </div>
-            <div class="sm:col-span-4">
-              <label class="block text-[11px] font-bold text-slate-600 mb-1">Nome</label>
-              <input id="cfg-cat-name" type="text" required placeholder="Ex: Streaming" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs" />
-            </div>
-            <div class="sm:col-span-2">
-              <button type="submit" class="w-full py-2 rounded-xl bg-brand-600 text-white text-xs font-bold">Adicionar</button>
-            </div>
-          </form>
-          <div id="cfg-categories-list" class="max-h-72 overflow-y-auto space-y-2 pr-1"></div>
-        </div>
-
-        <!-- Backup JSON & Reset -->
-        <div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-2xs flex flex-wrap items-center justify-between gap-3">
-          <div class="flex flex-wrap gap-2">
-            <button onclick="exportBackupJSON()" class="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold flex items-center gap-1.5">
-              <i data-lucide="download" class="w-4 h-4"></i> Exportar JSON
-            </button>
-            <label class="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold flex items-center gap-1.5 cursor-pointer">
-              <i data-lucide="upload" class="w-4 h-4"></i> Importar JSON
-              <input type="file" accept=".json" onchange="importBackupJSON(event)" class="hidden" />
-            </label>
-          </div>
-          <button onclick="confirmClearAllData()" class="px-3.5 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-bold">
-            Resetar Todos os Dados
-          </button>
-        </div>
+        </details>
       </section>
     </main>
 
@@ -954,6 +1089,25 @@
     </div>
   </div>
 
+  <!-- ==================== MODAL: NOTIFICAÇÕES & LEMBRETES ==================== -->
+  <div id="modal-notifications" class="modal-backdrop hidden fixed inset-0 z-[70] bg-slate-900/60 backdrop-blur-xs p-4 flex items-center justify-center">
+    <div class="bg-white rounded-3xl shadow-2xl max-w-md w-full p-6 space-y-4 fade-in max-h-[85vh] flex flex-col">
+      <div class="flex items-center justify-between">
+        <h3 class="font-display font-extrabold text-lg text-slate-900 flex items-center gap-2">
+          <i data-lucide="bell" class="w-5 h-5 text-brand-600"></i> Notificações &amp; Lembretes
+        </h3>
+        <button type="button" onclick="closeNotificationsModal()" class="p-1.5 rounded-xl hover:bg-slate-100 text-slate-500">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+      <div id="notifications-list" class="space-y-2.5 overflow-y-auto flex-1 pr-1 text-xs"></div>
+      <div class="pt-2 border-t border-slate-100 flex justify-end gap-2">
+        <button type="button" onclick="markAllNotifsRead()" class="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold">Marcar lidas</button>
+        <button type="button" onclick="closeNotificationsModal()" class="px-3.5 py-2 rounded-xl bg-brand-600 text-white text-xs font-bold">Fechar</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Toast Container -->
   <div id="toast-container" class="fixed top-4 right-4 z-[80] space-y-2 pointer-events-none"></div>
 
@@ -996,7 +1150,7 @@ function jsonResponse(obj) {
   return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
 }`;
 
-    // ==================== CONSTANTES IDEC ====================
+    // ==================== CONSTANTES DO ORÇAMENTO ====================
     const PAYMENT_METHODS = [
       { code: 'DP', label: 'DP — Depósito (Entrada)', type: 'income' },
       { code: 'RD', label: 'RD — Recibo em dinheiro (Entrada)', type: 'income' },
@@ -1065,14 +1219,16 @@ function jsonResponse(obj) {
       ]}
     ];
 
-    const STORAGE_KEY = 'orcamento_idec_publico_v3';
-    const LAST_USER_KEY = 'orcamento_idec_last_user';
+    const STORAGE_KEY = 'orcamento_familiar_v3';
+    const LAST_USER_KEY = 'orcamento_familiar_last_user';
 
     let appState = loadState();
     let currentUser = null;
     let selectedAvatarUser = null;
     let pinBuffer = '';
     let regularType = 'expense';
+    let investOp = 'deposit';
+    let syncTimerId = null;
     let simItems = [];
     let pendingSeriesTx = null;
     let charts = { incExp: null, groups: null, sim: null, proj: null };
@@ -1381,14 +1537,23 @@ function jsonResponse(obj) {
       document.getElementById('card-first-month').value = getCurrentMonthStr();
       document.getElementById('loan-first-month').value = getCurrentMonthStr();
       document.getElementById('cfg-script-url').value = appState.scriptUrl || '';
+      document.getElementById('card-purchase-date').value = getTodayStr();
+      document.getElementById('inv-date').value = getTodayStr();
       updateCloudBadge();
       setLaunchMode('regular');
       setRegularType('expense');
+      setInvestOp('deposit');
       populateFilterDropdowns();
       switchTab('dashboard');
+      if (appState.scriptUrl) {
+        pullFromCloud(true);
+        startAutoSync();
+      }
+      updateNotifBadge();
     }
 
     function logout() {
+      if (syncTimerId) { clearInterval(syncTimerId); syncTimerId = null; }
       currentUser = null;
       pinBuffer = '';
       document.getElementById('app-shell').classList.add('hidden');
@@ -1419,9 +1584,11 @@ function jsonResponse(obj) {
 
     // ==================== LANÇAMENTOS (3 MODOS) ====================
     function setLaunchMode(mode) {
-      ['regular', 'card', 'loan'].forEach(m => {
-        document.getElementById(`form-${m}`).classList.toggle('hidden', m !== mode);
-        document.getElementById(`mode-btn-${m}`).className = m === mode
+      ['regular', 'card', 'loan', 'invest'].forEach(m => {
+        const f = document.getElementById(`form-${m}`);
+        const b = document.getElementById(`mode-btn-${m}`);
+        if (f) f.classList.toggle('hidden', m !== mode);
+        if (b) b.className = m === mode
           ? 'py-2 rounded-xl text-xs font-bold bg-white text-brand-700 shadow-xs transition-all'
           : 'py-2 rounded-xl text-xs font-bold text-slate-600 transition-all';
       });
@@ -1470,11 +1637,15 @@ function jsonResponse(obj) {
       for (let i = 0; i < count; i++) {
         const m = addMonths(baseMonth, i);
         const dt = i === 0 ? date : makeDateInMonth(m, dueDay);
+        const postModeEl = document.querySelector('input[name="reg-post-mode"]:checked');
+        const postMode = isRec && postModeEl ? postModeEl.value : 'auto';
+        const isPending = (postMode === 'confirm' && dt > getTodayStr());
         appState.transactions.unshift({
           id: `tx_${Date.now()}_${i}_${Math.random().toString(36).slice(2, 5)}`,
           date: dt, dueDay, userId: currentUser.id, userName: currentUser.name,
           type: regularType, code, group, subgroup, payment, amount,
-          description: desc, isRecurring: isRec, seriesId
+          description: desc, isRecurring: isRec, seriesId,
+          postMode, status: isPending ? 'pending' : 'confirmed'
         });
       }
       saveState(true);
@@ -1499,6 +1670,7 @@ function jsonResponse(obj) {
       const grpSel = document.getElementById('card-group');
       grpSel.innerHTML = appState.categories.filter(c => c.type === 'expense').map(g => `<option value="${g.group}">${g.group}</option>`).join('');
       populateCardSubcategories();
+      suggestCardFirstMonth();
     }
 
     function populateCardSubcategories() {
@@ -1532,6 +1704,7 @@ function jsonResponse(obj) {
           id: `tx_cc_${Date.now()}_${p}_${Math.random().toString(36).slice(2, 5)}`,
           date: dt, dueDay: card.dueDay, userId: currentUser.id, userName: currentUser.name,
           type: 'expense', code, group, subgroup,
+          purchaseDate: document.getElementById('card-purchase-date').value || getTodayStr(),
           payment: totalInst > 1 ? 'PC' : 'CC',
           cardId: card.id, amount: Number(instAmount.toFixed(2)),
           installmentCurrent: p, installmentTotal: totalInst,
@@ -1541,7 +1714,8 @@ function jsonResponse(obj) {
       }
       saveState(true);
       document.getElementById('form-card').reset();
-      document.getElementById('card-first-month').value = getCurrentMonthStr();
+      document.getElementById('card-purchase-date').value = getTodayStr();
+      suggestCardFirstMonth();
       showToast('Compra no cartão lançada com parcelas futuras!');
       switchTab('dashboard');
     }
@@ -1595,11 +1769,25 @@ function jsonResponse(obj) {
         userBalances[u.id] = { user: u, bank: Number(u.initBank || 0), wallet: Number(u.initWallet || 0) };
       });
 
+      let totalInvest = 0;
       appState.transactions.forEach(t => {
         const txMonth = (t.date || '').slice(0, 7);
         if (txMonth > month) return;
-        const ub = userBalances[t.userId];
         const val = Number(t.amount || 0);
+        if (t.type === 'invest_deposit') {
+          totalInvest += val;
+          const ub = userBalances[t.userId];
+          if (ub) { if (t.payment === 'DI') ub.wallet -= val; else ub.bank -= val; }
+          return;
+        }
+        if (t.type === 'invest_withdraw') {
+          totalInvest -= val;
+          const ub = userBalances[t.userId];
+          if (ub) { if (t.payment === 'DI') ub.wallet += val; else ub.bank += val; }
+          return;
+        }
+        if (t.status === 'pending') return;
+        const ub = userBalances[t.userId];
         if (!ub) return;
         if (t.type === 'income') {
           if (t.payment === 'RD') ub.wallet += val;
@@ -1610,6 +1798,9 @@ function jsonResponse(obj) {
           else if (['DB', 'TR', 'CH'].includes(t.payment)) ub.bank -= val;
         }
       });
+      const invEl = document.getElementById('kpi-invest-balance');
+      if (invEl) invEl.textContent = formatBRL(totalInvest);
+      renderPendingBanner();
 
       Object.values(userBalances).forEach(ub => {
         totalBank += ub.bank;
@@ -1638,6 +1829,7 @@ function jsonResponse(obj) {
       let inc = 0, exp = 0, cardBill = 0;
       const gTotals = {};
       mTxs.forEach(t => {
+        if (t.type === 'invest_deposit' || t.type === 'invest_withdraw' || t.status === 'pending') return;
         const val = Number(t.amount || 0);
         if (t.type === 'income') inc += val;
         else {
@@ -1673,6 +1865,7 @@ function jsonResponse(obj) {
         const pm = addMonths(month, i);
         let pI = 0, pE = 0;
         appState.transactions.filter(t => (t.date || '').startsWith(pm)).forEach(t => {
+          if (t.type === 'invest_deposit' || t.type === 'invest_withdraw') return;
           if (t.type === 'income') pI += Number(t.amount || 0);
           else pE += Number(t.amount || 0);
         });
@@ -1778,21 +1971,23 @@ function jsonResponse(obj) {
           <div class="bg-white p-3.5 rounded-2xl border border-slate-200 flex items-center justify-between gap-3">
             <div class="min-w-0">
               <div class="flex flex-wrap items-center gap-1.5 mb-1">
-                <span class="px-2 py-0.5 rounded text-[10px] font-bold ${t.type === 'income' ? 'bg-emerald-50 text-emerald-700' : 'bg-rose-50 text-rose-700'}">${t.code}</span>
+                <span class="px-2 py-0.5 rounded text-[10px] font-bold ${t.type === 'income' ? 'bg-emerald-50 text-emerald-700' : t.type === 'invest_deposit' || t.type === 'invest_withdraw' ? 'bg-indigo-50 text-indigo-700' : 'bg-rose-50 text-rose-700'}">${t.code}</span>
                 <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-600">${t.payment}</span>
                 ${t.isRecurring ? '<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-sky-100 text-sky-700">Recorrente</span>' : ''}
                 ${t.isLoan ? '<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-indigo-100 text-indigo-700">Empréstimo</span>' : ''}
                 ${t.installmentTotal > 1 ? `<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-100 text-amber-800">Parcela ${t.installmentCurrent}/${t.installmentTotal}</span>` : ''}
                 ${card ? `<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-rose-50 text-rose-700">${card.name}</span>` : ''}
                 <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-brand-50 text-brand-700">${t.userName}</span>
+                ${t.purchaseDate ? `<span class="text-[11px] text-slate-500">Compra: ${t.purchaseDate} •</span>` : ''}
                 <span class="text-[11px] text-slate-400">Venc: ${t.date}</span>
+                ${t.status === 'pending' ? '<span class="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[9px] font-bold">Pendente</span>' : ''}
               </div>
               <div class="font-bold text-sm text-slate-900 truncate">${t.description}</div>
               <div class="text-xs text-slate-500 truncate">${t.group} • ${t.subgroup}</div>
             </div>
             <div class="flex items-center gap-2 shrink-0">
-              <div class="font-display font-extrabold text-sm sm:text-base ${t.type === 'income' ? 'text-emerald-700' : 'text-rose-700'}">
-                ${t.type === 'income' ? '+' : '-'} ${formatBRL(t.amount)}
+              <div class="font-display font-extrabold text-sm sm:text-base ${t.type === 'income' ? 'text-emerald-700' : t.type === 'invest_deposit' || t.type === 'invest_withdraw' ? 'text-indigo-700' : 'text-rose-700'}">
+                ${t.type === 'income' || t.type === 'invest_deposit' ? '+' : '-'} ${formatBRL(t.amount)}
               </div>
               <button onclick="openEditTx('${t.id}')" title="Editar valor / data" class="p-2 rounded-xl text-slate-400 hover:text-brand-600 hover:bg-brand-50 transition-colors">
                 <i data-lucide="pencil" class="w-4 h-4"></i>
@@ -2092,8 +2287,29 @@ function jsonResponse(obj) {
     }
 
     // ==================== CONFIGURAÇÕES ====================
+    function isCurrentUserAdmin() {
+      return !!(currentUser && currentUser.isAdmin);
+    }
+
     function renderConfigAll() {
-      document.getElementById('cfg-users-list').innerHTML = appState.users.map(u => `
+      const isAdmin = isCurrentUserAdmin();
+      const badge = document.getElementById('cfg-role-badge');
+      if (badge) {
+        badge.textContent = isAdmin ? 'Administrador' : 'Membro (Somente leitura de usuários)';
+        badge.className = isAdmin
+          ? 'px-3 py-1 rounded-full text-xs font-bold bg-brand-100 text-brand-800'
+          : 'px-3 py-1 rounded-full text-xs font-bold bg-slate-100 text-slate-600';
+      }
+      const addForm = document.getElementById('cfg-add-user-form');
+      const nonAdminNote = document.getElementById('cfg-nonadmin-note');
+      const resetBtn = document.getElementById('btn-reset-all');
+      if (addForm) addForm.classList.toggle('hidden', !isAdmin);
+      if (nonAdminNote) nonAdminNote.classList.toggle('hidden', isAdmin);
+      if (resetBtn) resetBtn.classList.toggle('hidden', !isAdmin);
+
+      document.getElementById('cfg-users-list').innerHTML = appState.users.map(u => {
+        const canRemove = isAdmin && appState.users.length > 1 && u.id !== currentUser.id;
+        return `
         <div class="p-3 rounded-2xl bg-slate-50 border border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs">
           <div class="flex items-center gap-2.5">
             <div style="background:${u.color || '#1D7A58'}" class="w-9 h-9 rounded-full flex items-center justify-center text-white">
@@ -2104,9 +2320,9 @@ function jsonResponse(obj) {
               <div class="text-slate-500">Conta Inicial: ${formatBRL(u.initBank)} • Carteira Inicial: ${formatBRL(u.initWallet)}</div>
             </div>
           </div>
-          ${appState.users.length > 1 ? `<button onclick="removeUser('${u.id}')" class="px-2.5 py-1 rounded-lg bg-rose-50 text-rose-700 font-bold">Remover</button>` : ''}
-        </div>
-      `).join('');
+          ${canRemove ? `<button onclick="removeUser('${u.id}')" class="px-2.5 py-1 rounded-lg bg-rose-50 text-rose-700 font-bold">Remover</button>` : ''}
+        </div>`;
+      }).join('');
 
       document.getElementById('cfg-cc-owner').innerHTML = appState.users.map(u => `<option value="${u.id}">${u.name}</option>`).join('');
       const todayM = getCurrentMonthStr();
@@ -2147,6 +2363,10 @@ function jsonResponse(obj) {
 
     function handleAddUser(e) {
       e.preventDefault();
+      if (!isCurrentUserAdmin()) {
+        showToast('Apenas Administradores podem adicionar usuários.', 'error');
+        return;
+      }
       const u = {
         id: 'u_' + Date.now(),
         name: document.getElementById('cfg-u-name').value.trim(),
@@ -2154,7 +2374,7 @@ function jsonResponse(obj) {
         color: document.getElementById('cfg-u-color').value,
         initBank: parseFloat(document.getElementById('cfg-u-bank').value || '0'),
         initWallet: parseFloat(document.getElementById('cfg-u-wallet').value || '0'),
-        isAdmin: false
+        isAdmin: !!(document.getElementById('cfg-u-admin') && document.getElementById('cfg-u-admin').checked)
       };
       appState.users.push(u);
       saveState(true);
@@ -2163,8 +2383,18 @@ function jsonResponse(obj) {
       showToast(`Usuário ${u.name} adicionado!`);
     }
     function removeUser(id) {
+      if (!isCurrentUserAdmin()) {
+        showToast('Apenas Administradores podem remover usuários.', 'error');
+        return;
+      }
+      const target = appState.users.find(u => u.id === id);
+      if (!target || target.id === currentUser.id) {
+        showToast('Você não pode excluir o próprio usuário logado.', 'error');
+        return;
+      }
       appState.users = appState.users.filter(u => u.id !== id);
       saveState(true); renderConfigAll();
+      showToast(`Usuário ${target.name} removido.`);
     }
 
     function handleAddCard(e) {
@@ -2233,17 +2463,17 @@ function jsonResponse(obj) {
         showToast(j.ok ? 'Conexão OK!' : 'Resposta inválida.', j.ok ? 'success' : 'error');
       } catch { showToast('Erro de conexão.', 'error'); }
     }
-    async function pullFromCloud() {
-      if (!appState.scriptUrl) return showToast('Configure a URL primeiro.', 'error');
+    async function pullFromCloud(silent = false) {
+      if (!appState.scriptUrl) { if (!silent) showToast('Configure a URL primeiro.', 'error'); return; }
       try {
         const j = await (await fetch(`${appState.scriptUrl}?action=load`)).json();
         if (j.ok && j.data) {
           appState = { ...appState, ...j.data, scriptUrl: appState.scriptUrl };
           saveState(false);
-          if (currentUser) { renderDashboard(); renderConfigAll(); }
-          showToast('Sincronizado da nuvem!');
+          if (currentUser) { renderDashboard(); renderConfigAll(); updateNotifBadge(); }
+          if (!silent) showToast('Sincronizado da nuvem!');
         }
-      } catch { showToast('Erro ao baixar dados.', 'error'); }
+      } catch { if (!silent) showToast('Erro ao baixar dados.', 'error'); }
     }
     async function pushToCloud(silent = false) {
       if (!appState.scriptUrl) return;
@@ -2259,7 +2489,7 @@ function jsonResponse(obj) {
     function exportBackupJSON() {
       const a = document.createElement('a');
       a.href = URL.createObjectURL(new Blob([JSON.stringify(appState, null, 2)], { type: 'application/json' }));
-      a.download = `orcamento-idec-backup-${getTodayStr()}.json`;
+      a.download = `orcamento-familiar-backup-${getTodayStr()}.json`;
       a.click();
       showToast('Backup exportado!');
     }
@@ -2277,6 +2507,10 @@ function jsonResponse(obj) {
     }
     let resetArmed = false;
     function confirmClearAllData() {
+      if (!isCurrentUserAdmin()) {
+        showToast('Apenas Administradores podem resetar todos os dados.', 'error');
+        return;
+      }
       if (!resetArmed) {
         resetArmed = true;
         showToast('Clique novamente em 5s para resetar tudo.', 'error');
@@ -2287,6 +2521,140 @@ function jsonResponse(obj) {
       localStorage.removeItem(LAST_USER_KEY);
       appState = loadState();
       logout();
+    }
+
+
+    // ==================== INVESTIMENTOS, NOTIFICAÇÕES & AUTO-SUGESTÃO DE FATURA ====================
+    function suggestCardFirstMonth() {
+      const cardId = document.getElementById('card-select')?.value;
+      const pDate = document.getElementById('card-purchase-date')?.value || getTodayStr();
+      const firstMonthEl = document.getElementById('card-first-month');
+      if (!cardId || !firstMonthEl) return;
+      const card = appState.cards.find(c => c.id === cardId);
+      if (!card) return;
+      const parts = pDate.split('-').map(Number);
+      const day = parts[2] || 1;
+      const baseMonth = pDate.slice(0, 7);
+      // Se comprou no dia do fechamento ou depois, cai na fatura do mês seguinte
+      firstMonthEl.value = day >= Number(card.closeDay || 1) ? addMonths(baseMonth, 1) : baseMonth;
+    }
+
+    function setInvestOp(op) {
+      investOp = op;
+      document.getElementById('btn-inv-deposit').className = op === 'deposit'
+        ? 'py-2 rounded-lg text-xs font-bold bg-indigo-600 text-white' : 'py-2 rounded-lg text-xs font-bold text-slate-600';
+      document.getElementById('btn-inv-withdraw').className = op === 'withdraw'
+        ? 'py-2 rounded-lg text-xs font-bold bg-amber-600 text-white' : 'py-2 rounded-lg text-xs font-bold text-slate-600';
+    }
+
+    function handleInvestSubmit(e) {
+      e.preventDefault();
+      const amount = parseFloat(document.getElementById('inv-amount').value);
+      const date = document.getElementById('inv-date').value || getTodayStr();
+      const kind = document.getElementById('inv-kind').value;
+      const source = document.getElementById('inv-source').value;
+      const desc = document.getElementById('inv-desc').value.trim() || `${investOp === 'deposit' ? 'Aporte' : 'Resgate'} — ${kind}`;
+      appState.transactions.unshift({
+        id: `tx_inv_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+        date, dueDay: Number(date.split('-')[2] || 1),
+        userId: currentUser.id, userName: currentUser.name,
+        type: investOp === 'deposit' ? 'invest_deposit' : 'invest_withdraw',
+        code: investOp === 'deposit' ? 'INV+' : 'INV-',
+        group: 'Investimentos', subgroup: kind,
+        payment: source, amount, description: desc, status: 'confirmed'
+      });
+      saveState(true);
+      document.getElementById('form-invest').reset();
+      document.getElementById('inv-date').value = getTodayStr();
+      setInvestOp('deposit');
+      showToast(investOp === 'deposit' ? 'Aporte registrado!' : 'Resgate registrado!');
+      switchTab('dashboard');
+    }
+
+    function getDueNotifications() {
+      const today = getTodayStr();
+      return appState.transactions.filter(t => t.status === 'pending' && t.date <= today);
+    }
+
+    function updateNotifBadge() {
+      const due = getDueNotifications();
+      const b = document.getElementById('notif-badge');
+      if (!b) return;
+      if (due.length > 0) {
+        b.textContent = String(due.length);
+        b.classList.remove('hidden');
+      } else {
+        b.classList.add('hidden');
+      }
+    }
+
+    function renderPendingBanner() {
+      const due = getDueNotifications();
+      const banner = document.getElementById('dash-pending-banner');
+      if (!banner) return;
+      if (!due.length) {
+        banner.classList.add('hidden');
+        banner.innerHTML = '';
+        return;
+      }
+      banner.classList.remove('hidden');
+      banner.innerHTML = due.slice(0, 3).map(t => `
+        <div class="p-3 rounded-2xl bg-amber-50 border border-amber-200 flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div>
+            <strong class="text-amber-900">Lembrete de vencimento (${t.date}):</strong>
+            <span class="text-amber-800 ml-1">${t.description} — <strong>${formatBRL(t.amount)}</strong></span>
+          </div>
+          <div class="flex items-center gap-2">
+            <button onclick="confirmPendingTx('${t.id}')" class="px-3 py-1 rounded-lg bg-emerald-600 text-white font-bold">Confirmar</button>
+          </div>
+        </div>
+      `).join('');
+      updateNotifBadge();
+    }
+
+    function confirmPendingTx(id) {
+      const tx = appState.transactions.find(t => t.id === id);
+      if (!tx) return;
+      tx.status = 'confirmed';
+      saveState(true);
+      renderDashboard();
+      updateNotifBadge();
+      showToast('Lançamento confirmado no saldo!');
+    }
+
+    function openNotificationsModal() {
+      const due = getDueNotifications();
+      const list = document.getElementById('notifications-list');
+      if (list) {
+        list.innerHTML = due.length
+          ? due.map(t => `
+              <div class="p-3 rounded-xl bg-amber-50 border border-amber-200 flex items-center justify-between gap-2">
+                <div>
+                  <div class="font-bold text-slate-900">${t.description}</div>
+                  <div class="text-slate-600">${t.group} • ${t.date} • <strong>${formatBRL(t.amount)}</strong></div>
+                </div>
+                <button onclick="confirmPendingTx('${t.id}'); openNotificationsModal();" class="px-2.5 py-1 rounded-lg bg-emerald-600 text-white font-bold shrink-0">Confirmar</button>
+              </div>`).join('')
+          : '<div class="text-center text-slate-400 py-6">Nenhum lembrete pendente para hoje.</div>';
+      }
+      document.getElementById('modal-notifications').classList.remove('hidden');
+      lucide.createIcons();
+    }
+    function closeNotificationsModal() { document.getElementById('modal-notifications').classList.add('hidden'); }
+    function markAllNotifsRead() { closeNotificationsModal(); }
+
+    function requestNotifPermission() {
+      if (!('Notification' in window)) return showToast('Navegador não suporta notificações.', 'error');
+      Notification.requestPermission().then(p => {
+        showToast(p === 'granted' ? 'Alertas ativados!' : 'Permissão negada.', p === 'granted' ? 'success' : 'error');
+      });
+    }
+
+    function startAutoSync() {
+      if (syncTimerId) clearInterval(syncTimerId);
+      syncTimerId = setInterval(() => {
+        if (appState.scriptUrl && currentUser) pullFromCloud(true);
+      }, 30000);
     }
 
     document.addEventListener('DOMContentLoaded', () => {
