@@ -1,6 +1,6 @@
-/* Orçamento Familiar v9.3 — Service Worker */
-const CACHE_NAME = 'orcamento-familiar-v9-3';
-const SHELL_ASSETS = [
+/* Orçamento Familiar v9.4 — Service Worker */
+const CACHE_NAME = 'orcamento-familiar-v9-4';
+const APP_SHELL = [
   './',
   './index.html',
   './styles.css',
@@ -14,7 +14,7 @@ const SHELL_ASSETS = [
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(CACHE_NAME)
-      .then((cache) => cache.addAll(SHELL_ASSETS))
+      .then((cache) => cache.addAll(APP_SHELL))
       .then(() => self.skipWaiting())
   );
 });
@@ -42,33 +42,39 @@ self.addEventListener('fetch', (event) => {
     url.hostname.includes('script.google.com') ||
     url.hostname.includes('script.googleusercontent.com')
   ) {
-    event.respondWith(fetch(req));
     return;
   }
 
-  // Navegação / HTML: network-first com fallback offline
-  if (req.mode === 'navigate' || (req.headers.get('accept') || '').includes('text/html')) {
+  // Navegação e arquivos de código/manifest: network-first com fallback offline
+  const isCore =
+    req.mode === 'navigate' ||
+    url.pathname.endsWith('/') ||
+    /\.(html|css|js|json|gs)$/i.test(url.pathname);
+
+  if (url.origin === self.location.origin && isCore) {
     event.respondWith(
       fetch(req)
         .then((res) => {
-          const clone = res.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put('./index.html', clone)).catch(() => {});
+          if (res && res.ok) {
+            const copy = res.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(req, copy)).catch(() => {});
+          }
           return res;
         })
-        .catch(() => caches.match('./index.html'))
+        .catch(() => caches.match(req).then((cached) => cached || caches.match('./index.html')))
     );
     return;
   }
 
-  // Arquivos locais da aplicação: stale-while-revalidate
+  // Ícones locais: stale-while-revalidate
   if (url.origin === self.location.origin) {
     event.respondWith(
       caches.match(req).then((cached) => {
         const networkFetch = fetch(req)
           .then((res) => {
-            if (res && res.status === 200) {
-              const clone = res.clone();
-              caches.open(CACHE_NAME).then((cache) => cache.put(req, clone)).catch(() => {});
+            if (res && res.ok) {
+              const copy = res.clone();
+              caches.open(CACHE_NAME).then((cache) => cache.put(req, copy)).catch(() => {});
             }
             return res;
           })
@@ -79,14 +85,14 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // CDNs (Tailwind, Lucide, Chart.js, fontes, html5-qrcode): stale-while-revalidate
+  // CDNs (Tailwind, Lucide, Chart.js, Google Fonts, html5-qrcode): stale-while-revalidate
   event.respondWith(
     caches.match(req).then((cached) => {
       const networkFetch = fetch(req)
         .then((res) => {
           if (res && (res.status === 200 || res.type === 'opaque')) {
-            const clone = res.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(req, clone)).catch(() => {});
+            const copy = res.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(req, copy)).catch(() => {});
           }
           return res;
         })
