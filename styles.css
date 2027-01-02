@@ -1,0 +1,66 @@
+body {
+  font-family: 'Inter', sans-serif;
+  background-color: #F4F6F8;
+  -webkit-tap-highlight-color: transparent;
+}
+.pin-btn {
+  transition: transform 0.08s ease, background-color 0.15s ease;
+}
+.pin-btn:active {
+  transform: scale(0.92);
+  background-color: #CBD5E1;
+}
+.fade-in {
+  animation: fadeIn 0.22s ease-out forwards;
+}
+@keyframes fadeIn {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.safe-pb {
+  padding-bottom: calc(env(safe-area-inset-bottom) + 0.5rem);
+}
+.print-only { display: none; }
+
+/* Impressão / PDF limpo apenas para o Simulador */
+@media print {
+  body { background: #ffffff !important; }
+  header, nav, #bottom-nav, .no-print, #login-screen, #toast-container, .modal-backdrop {
+    display: none !important;
+  }
+  #app-shell { padding: 0 !important; margin: 0 !important; }
+  main { padding: 0 !important; max-width: 100% !important; }
+  .tab-section { display: none !important; }
+  #tab-simulator { display: block !important; }
+  .print-only { display: block !important; }
+  .print-card {
+    box-shadow: none !important;
+    border: 1px solid #cbd5e1 !important;
+    break-inside: avoid;
+  }
+}
+
+/* ==================== NFC-e & ITENS EXPANSÍVEIS ==================== */
+#nfce-scanner-viewport video {
+  width: 100% !important;
+  height: auto !important;
+  border-radius: 0.75rem;
+  object-fit: cover;
+}
+#nfce-scanner-viewport img {
+  max-height: 280px;
+  margin: 0 auto;
+  border-radius: 0.75rem;
+}
+#nfce-scanner-viewport #qr-shaded-region {
+  border-radius: 0.75rem;
+}
+.nfce-chevron {
+  transition: transform 0.18s ease;
+}
+.nfce-chevron.is-open {
+  transform: rotate(180deg);
+}
+details > summary::-webkit-details-marker {
+  display: none;
+}

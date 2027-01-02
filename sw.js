@@ -1,7 +1,10 @@
-const CACHE_NAME = 'orcamento-familiar-v9-1';
+const CACHE_NAME = 'orcamento-familiar-v9-2';
 const APP_SHELL = [
   './',
   './index.html',
+  './styles.css',
+  './app.js',
+  './nfce.js',
   './manifest.json',
   './icon-192.png',
   './icon-512.png'
@@ -33,7 +36,7 @@ self.addEventListener('fetch', event => {
 
   const url = new URL(req.url);
 
-  // Nunca faz cache de APIs do Google Apps Script
+  // Nunca faz cache das APIs do Google Apps Script
   if (
     url.hostname.includes('script.google.com') ||
     url.hostname.includes('script.googleusercontent.com')
@@ -41,15 +44,13 @@ self.addEventListener('fetch', event => {
     return;
   }
 
-  // Navegação e HTML/manifest/Code.gs: sempre network-first com fallback offline
-  const isNavOrCore =
+  // Navegação e arquivos de código/manifest: network-first com fallback offline
+  const isCore =
     req.mode === 'navigate' ||
     url.pathname.endsWith('/') ||
-    url.pathname.endsWith('/index.html') ||
-    url.pathname.endsWith('/manifest.json') ||
-    url.pathname.endsWith('/Code.gs');
+    /\.(html|css|js|json|gs)$/i.test(url.pathname);
 
-  if (url.origin === self.location.origin && isNavOrCore) {
+  if (url.origin === self.location.origin && isCore) {
     event.respondWith(
       fetch(req)
         .then(res => {

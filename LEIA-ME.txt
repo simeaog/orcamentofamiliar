@@ -1,0 +1,33 @@
+ORCAMENTO FAMILIAR v9 — ARQUIVOS SEPARADOS (HTML / CSS / JS / APPS SCRIPT)
+===========================================================================
+
+Estrutura de arquivos:
+- index.html      -> Estrutura HTML limpa (sem CSS/JS inline gigantes)
+- styles.css      -> Estilos personalizados + impressao do Simulador + NFC-e
+- app.js          -> Logica principal do app (Dashboard, Faturas, Simulador, Config, Cloud Sync)
+- nfce.js         -> Leitor QR NFC-e, revisao, memoria por CNPJ, expansao inline no Extrato e busca Itens_NFCe
+- Code.gs         -> Backend Google Apps Script v4 (SEFAZ-PR com fix %7C + aba Itens_NFCe)
+- sw.js           -> Service Worker PWA (network-first para codigo; bypass para script.google.com)
+- manifest.json   -> Configuracao PWA + atalhos "Ler Cupom Fiscal" e "Novo Lancamento"
+- icon-192.png    -> Icone PWA 192x192
+- icon-512.png    -> Icone PWA 512x512
+
+Passos para atualizar:
+1) Google Apps Script:
+   - Na planilha, abra Extensoes -> Apps Script.
+   - Substitua todo o Code.gs pelo arquivo Code.gs deste pacote e salve.
+   - (Se ainda nao autorizou UrlFetchApp, selecione testarSefazPR e execute uma vez.)
+   - Clique em Implantar -> Gerenciar implantacoes -> Editar (lapis) -> Nova versao -> Implantar.
+   - Teste no navegador: <SUA_URL_EXEC>?action=ping
+     Deve retornar: {"ok":true,"version":4,"nfce":true,"nfceItems":true}
+
+2) GitHub Pages (pasta raiz do repositorio orcamentofamiliar):
+   - Envie TODOS os arquivos deste zip (exceto este LEIA-ME.txt, opcional) para a mesma pasta raiz.
+   - Aguarde ~1 minuto para publicar.
+   - Abra o app no navegador/celular e recarregue (o sw.js atualiza o cache automaticamente para v9-2).
+
+3) Confirmacao no app:
+   - Em Configuracoes -> Testar Conexao deve exibir: "Code.gs v4 — NFC-e e Itens ativos".
+   - Ao salvar um novo cupom NFC-e com "Salvar X item(ns) na aba Itens_NFCe" marcado, a aba sera criada sozinha na planilha.
+   - No Extrato, compras com cupom mostram o selo "N item(ns)" — toque para expandir os itens ali mesmo (tanto solto quanto dentro da fatura do cartao).
+   - O botao "Itens NFC-e" no topo do Extrato pesquisa historico de precos (menor/maior/medio unitario).
