@@ -1,782 +1,600 @@
-// ==================== MÓDULO PWA, ATALHOS (?quick=...) & NFC-e (SEFAZ-PR) ====================
-let pendingQuickAction = null;
-let nfceQrScanner = null;
-let nfceTorchOn = false;
-let nfceScanLocked = false;
-let nfceCtx = null;
-let nfceSelectedPay = 'DB';
+/**
+ * Orçamento Familiar v9.3 — Módulo Scanner & Parser Fiscal
+ * Suporta: NFC-e, NF3e, PIX (EMV BR Code) e Boletos FEBRABAN (Bancário & Concessionária)
+ */
+(function (global) {
+  'use strict';
 
-// Cache de sessão para expansão instantânea dos itens no Extrato
-const nfceItemsCache = new Map();
-const expandedNfceTxs = new Set();
-
-function captureQuickActionOnBoot() {
-  const params = new URLSearchParams(window.location.search);
-  const q = (params.get('quick') || '').toLowerCase();
-  if (q === 'scan' || q === 'launch') {
-    pendingQuickAction = q;
-    const banner = document.getElementById('pin-quick-banner');
-    const txt = document.getElementById('pin-quick-banner-text');
-    if (banner && txt) {
-      txt.textContent = q === 'scan'
-        ? 'Após o PIN, a câmera abrirá para ler o cupom.'
-        : 'Após o PIN, a aba Lançar abrirá direto.';
-      banner.classList.remove('hidden');
-    }
-    params.delete('quick');
-    const qs = params.toString();
-    const newUrl = window.location.pathname + (qs ? '?' + qs : '') + window.location.hash;
-    window.history.replaceState({}, '', newUrl);
-  }
-}
-
-function runPendingQuickAction() {
-  if (!pendingQuickAction) return;
-  const action = pendingQuickAction;
-  pendingQuickAction = null;
-  if (action === 'scan') {
-    setTimeout(() => openNfceScanner(), 180);
-  } else if (action === 'launch') {
-    switchTab('launch');
-  }
-}
-
-function registerPwaServiceWorker() {
-  if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
-    navigator.serviceWorker.register('./sw.js').catch(() => {});
-  }
-}
-
-function cleanDigits(s) {
-  return String(s || '').replace(/\D/g, '');
-}
-
-// ==================== SCANNER DE QR CODE ====================
-async function stopNfceCamera() {
-  nfceTorchOn = false;
-  const torchBtn = document.getElementById('nfce-torch-btn');
-  if (torchBtn) torchBtn.classList.add('hidden');
-  if (nfceQrScanner) {
-    try {
-      if (nfceQrScanner.isScanning) await nfceQrScanner.stop();
-    } catch {}
-    try { await nfceQrScanner.clear(); } catch {}
-    nfceQrScanner = null;
-  }
-}
-
-async function openNfceScanner() {
-  nfceScanLocked = false;
-  const status = document.getElementById('nfce-scanner-status');
-  const manual = document.getElementById('nfce-manual-url');
-  if (manual) manual.value = '';
-  if (status) status.textContent = 'Aponte a câmera para o QR Code do cupom fiscal (SEFAZ-PR).';
-  document.getElementById('modal-nfce-scanner').classList.remove('hidden');
-  lucide.createIcons();
-
-  if (typeof Html5Qrcode === 'undefined') {
-    if (status) status.textContent = 'Leitor de câmera indisponível offline. Cole o link abaixo ou envie uma foto.';
-    return;
-  }
-
-  await stopNfceCamera();
-  try {
-    nfceQrScanner = new Html5Qrcode('nfce-scanner-viewport');
-    await nfceQrScanner.start(
-      { facingMode: 'environment' },
-      { fps: 10, qrbox: { width: 220, height: 220 } },
-      decodedText => handleNfceQrDecoded(decodedText),
-      () => {}
-    );
-    try {
-      const caps = nfceQrScanner.getRunningTrackCapabilities && nfceQrScanner.getRunningTrackCapabilities();
-      if (caps && caps.torch) {
-        document.getElementById('nfce-torch-btn').classList.remove('hidden');
-      }
-    } catch {}
-  } catch {
-    if (status) {
-      status.textContent = 'Não foi possível abrir a câmera (verifique permissão HTTPS). Você pode tirar uma foto ou colar a URL.';
-    }
-  }
-}
-
-async function closeNfceScanner() {
-  await stopNfceCamera();
-  document.getElementById('modal-nfce-scanner').classList.add('hidden');
-}
-
-async function toggleNfceTorch() {
-  if (!nfceQrScanner || !nfceQrScanner.applyVideoConstraints) return;
-  try {
-    nfceTorchOn = !nfceTorchOn;
-    await nfceQrScanner.applyVideoConstraints({ advanced: [{ torch: nfceTorchOn }] });
-  } catch {
-    showToast('Lanterna não suportada neste aparelho.', 'info');
-  }
-}
-
-async function handleNfceQrDecoded(text) {
-  if (nfceScanLocked) return;
-  const url = String(text || '').trim();
-  if (!/^https?:\/\//i.test(url)) {
-    const status = document.getElementById('nfce-scanner-status');
-    if (status) status.textContent = 'QR lido não é uma URL de NFC-e. Tente novamente.';
-    return;
-  }
-  nfceScanLocked = true;
-  if (navigator.vibrate) navigator.vibrate(60);
-  await closeNfceScanner();
-  await fetchAndReviewNfce(url);
-}
-
-async function handleNfceFileScan(event) {
-  const file = event.target.files && event.target.files[0];
-  event.target.value = '';
-  if (!file) return;
-  if (typeof Html5Qrcode === 'undefined') {
-    showToast('Leitor QR indisponível offline.', 'error');
-    return;
-  }
-  const status = document.getElementById('nfce-scanner-status');
-  if (status) status.textContent = 'Lendo QR Code da foto...';
-  try {
-    await stopNfceCamera();
-    const temp = new Html5Qrcode('nfce-scanner-viewport');
-    const decoded = await temp.scanFile(file, true);
-    try { await temp.clear(); } catch {}
-    await handleNfceQrDecoded(decoded);
-  } catch {
-    if (status) status.textContent = 'Nenhum QR Code encontrado na foto. Tente aproximar e melhorar a iluminação.';
-    showToast('QR Code não reconhecido na imagem.', 'error');
-  }
-}
-
-async function submitManualNfceUrl() {
-  const url = (document.getElementById('nfce-manual-url').value || '').trim();
-  if (!/^https?:\/\//i.test(url)) {
-    showToast('Cole uma URL válida começando com http:// ou https://', 'error');
-    return;
-  }
-  await closeNfceScanner();
-  await fetchAndReviewNfce(url);
-}
-
-function extractKeyLocally(url) {
-  const s = String(url || '');
-  const pm = s.match(/[?&]p=([^&]+)/i);
-  if (pm && pm[1]) {
-    let dec = pm[1];
-    try { dec = decodeURIComponent(pm[1]); } catch {}
-    const k = dec.split('|')[0].replace(/\D/g, '');
-    if (k.length === 44) return k;
-  }
-  const d = s.replace(/\D/g, '').match(/(\d{44})/);
-  return d ? d[1] : '';
-}
-
-async function fetchAndReviewNfce(qrUrl) {
-  if (!appState.scriptUrl) {
-    openNfceReviewModal({
-      ok: false,
-      sourceUrl: qrUrl,
-      accessKey: extractKeyLocally(qrUrl),
-      error: 'Google Sheets não configurado. Conecte em Configurações para consultar a SEFAZ automaticamente, ou preencha os dados abaixo.'
-    });
-    return;
-  }
-  showToast('Consultando SEFAZ-PR...', 'info');
-  try {
-    const res = await fetch(`${appState.scriptUrl}?action=nfce&url=${encodeURIComponent(qrUrl)}`);
-    const data = await res.json();
-    openNfceReviewModal(data && typeof data === 'object'
-      ? { ...data, sourceUrl: data.sourceUrl || qrUrl }
-      : { ok: false, sourceUrl: qrUrl, accessKey: extractKeyLocally(qrUrl), error: 'Resposta inválida do servidor.' });
-  } catch (err) {
-    openNfceReviewModal({
-      ok: false,
-      sourceUrl: qrUrl,
-      accessKey: extractKeyLocally(qrUrl),
-      error: `Falha ao consultar a SEFAZ-PR: ${err.message || err}`
-    });
-  }
-}
-
-// ==================== MODAL DE REVISÃO & MEMÓRIA POR CNPJ ====================
-function populateNfceSubcategories(selectedCode) {
-  const grp = document.getElementById('nfce-group').value;
-  const g = appState.categories.find(c => c.group === grp);
-  const subSel = document.getElementById('nfce-sub');
-  subSel.innerHTML = g
-    ? g.items.map(i => `<option value="${escapeHtml(i.code)}|${escapeHtml(i.name)}">${escapeHtml(i.code)} — ${escapeHtml(i.name)}</option>`).join('')
-    : '';
-  if (selectedCode) {
-    const opt = Array.from(subSel.options).find(o => o.value.startsWith(selectedCode + '|'));
-    if (opt) subSel.value = opt.value;
-  }
-}
-
-function openNfceReviewModal(data) {
-  const items = Array.isArray(data.items) ? data.items : [];
-  nfceCtx = {
-    sourceUrl: data.sourceUrl || '',
-    accessKey: cleanDigits(data.accessKey || ''),
-    cnpj: data.cnpj || '',
-    cnpjDigits: cleanDigits(data.cnpjDigits || data.cnpj || ''),
-    number: data.number || '',
-    emitterName: data.emitterName || '',
-    paymentText: data.paymentText || '',
-    grossAmount: data.grossAmount != null ? Number(data.grossAmount) : null,
-    discountTotal: Number(data.discountTotal || 0),
-    taxesTotal: Number(data.taxesTotal || 0),
-    items,
-    itemsCount: Number(data.itemsCount || items.length || 0)
+  var BANK_NAMES = {
+    '001': 'Banco do Brasil',
+    '033': 'Santander',
+    '041': 'Banrisul',
+    '070': 'BRB',
+    '077': 'Banco Inter',
+    '104': 'Caixa Econômica',
+    '208': 'BTG Pactual',
+    '212': 'Banco Original',
+    '237': 'Bradesco',
+    '260': 'Nubank',
+    '290': 'PagBank',
+    '318': 'BMG',
+    '323': 'Mercado Pago',
+    '336': 'C6 Bank',
+    '341': 'Itaú',
+    '380': 'PicPay',
+    '389': 'Mercantil do Brasil',
+    '403': 'Cora',
+    '422': 'Safra',
+    '623': 'PAN',
+    '633': 'Rendimento',
+    '655': 'Votorantim / Neon',
+    '748': 'Sicredi',
+    '756': 'Sicoob'
   };
 
-  // Aviso de erro/fallback
-  const warnEl = document.getElementById('nfce-review-warn');
-  if (!data.ok || data.error) {
-    warnEl.textContent = data.error || 'Não foi possível ler todos os dados. Confira e complete manualmente.';
-    warnEl.classList.remove('hidden');
-  } else {
-    warnEl.classList.add('hidden');
+  var CONCESSIONARIA_SEGMENTS = {
+    '1': { label: 'Prefeituras / IPTU / ISS', codeHint: 'M' },
+    '2': { label: 'Saneamento / Água', codeHint: 'M5' },
+    '3': { label: 'Energia Elétrica / Gás', codeHint: 'M3' },
+    '4': { label: 'Telecomunicações', codeHint: 'M12' },
+    '5': { label: 'Órgãos Governamentais', codeHint: 'P4' },
+    '6': { label: 'Carnês / Assemelhados', codeHint: 'P4' },
+    '7': { label: 'Multas de Trânsito', codeHint: 'T5' },
+    '9': { label: 'Uso Exclusivo Banco', codeHint: 'P4' }
+  };
+
+  var UF_CODES = {
+    '11': 'RO', '12': 'AC', '13': 'AM', '14': 'RR', '15': 'PA', '16': 'AP', '17': 'TO',
+    '21': 'MA', '22': 'PI', '23': 'CE', '24': 'RN', '25': 'PB', '26': 'PE', '27': 'AL',
+    '28': 'SE', '29': 'BA', '31': 'MG', '32': 'ES', '33': 'RJ', '35': 'SP', '41': 'PR',
+    '42': 'SC', '43': 'RS', '50': 'MS', '51': 'MT', '52': 'GO', '53': 'DF'
+  };
+
+  function onlyDigits(s) {
+    return String(s || '').replace(/\D/g, '');
   }
 
-  // Alerta de duplicata pela chave de 44 dígitos
-  const dupEl = document.getElementById('nfce-review-dup');
-  const dupTx = nfceCtx.accessKey.length === 44
-    ? (appState.transactions || []).find(t => t.nfceKey === nfceCtx.accessKey)
-    : null;
-  if (dupTx) {
-    dupEl.textContent = `Atenção: este cupom já foi lançado em ${dupTx.purchaseDate || dupTx.date} (${formatBRL(dupTx.amount)} — ${dupTx.description}).`;
-    dupEl.classList.remove('hidden');
-  } else {
-    dupEl.classList.add('hidden');
-  }
-
-  // Subtítulo CNPJ • NFC-e • N item(ns)
-  const parts = [];
-  if (nfceCtx.cnpj) parts.push(`CNPJ ${nfceCtx.cnpj}`);
-  if (nfceCtx.number) parts.push(`NFC-e ${nfceCtx.number}`);
-  if (nfceCtx.itemsCount > 0) parts.push(`${nfceCtx.itemsCount} item(ns)`);
-  document.getElementById('nfce-review-meta').textContent = parts.join(' • ');
-
-  // Valor / Data / Estabelecimento
-  document.getElementById('nfce-amount').value = Number(data.totalValue || 0) > 0 ? Number(data.totalValue).toFixed(2) : '';
-  document.getElementById('nfce-date').value = data.issueDate || getTodayStr();
-  document.getElementById('nfce-desc').value = nfceCtx.emitterName || '';
-
-  // Memória por CNPJ
-  const mem = nfceCtx.cnpjDigits && appState.nfceMemory ? appState.nfceMemory[nfceCtx.cnpjDigits] : null;
-  const grpSel = document.getElementById('nfce-group');
-  const expGroups = appState.categories.filter(c => c.type === 'expense');
-  grpSel.innerHTML = expGroups.map(g => `<option value="${escapeHtml(g.group)}">${escapeHtml(g.group)}</option>`).join('');
-  if (mem && expGroups.some(g => g.group === mem.group)) {
-    grpSel.value = mem.group;
-  } else if (expGroups.some(g => g.group === 'Alimentação')) {
-    grpSel.value = 'Alimentação';
-  }
-  populateNfceSubcategories(mem ? mem.code : '');
-
-  // Cartões
-  const cardSel = document.getElementById('nfce-card-select');
-  if (appState.cards.length) {
-    cardSel.innerHTML = appState.cards.map(c => `<option value="${escapeHtml(c.id)}">${escapeHtml(c.name)} (Venc. ${c.dueDay})</option>`).join('');
-    if (mem && mem.cardId && appState.cards.some(c => c.id === mem.cardId)) cardSel.value = mem.cardId;
-  } else {
-    cardSel.innerHTML = '<option value="">Nenhum cartão cadastrado</option>';
-  }
-
-  // Dica do pagamento lido no cupom
-  const hintEl = document.getElementById('nfce-pay-hint');
-  if (nfceCtx.paymentText) {
-    hintEl.textContent = `No cupom consta: "${nfceCtx.paymentText}"`;
-    hintEl.classList.remove('hidden');
-  } else {
-    hintEl.classList.add('hidden');
-  }
-
-  const initialPay = (mem && mem.payment) || data.suggestedPaymentCode || 'DB';
-  document.getElementById('nfce-installments').value = '2';
-  selectNfcePay(initialPay);
-
-  // Checkbox lembrar CNPJ
-  document.getElementById('nfce-remember-wrap').classList.toggle('hidden', !nfceCtx.cnpjDigits);
-  document.getElementById('nfce-remember-cnpj').checked = true;
-
-  // Prévia dos itens extraídos
-  const itemsWrap = document.getElementById('nfce-items-preview-wrap');
-  if (items.length > 0) {
-    itemsWrap.classList.remove('hidden');
-    document.getElementById('nfce-save-items-chk').checked = Boolean(appState.scriptUrl);
-    document.getElementById('nfce-save-items-label').textContent =
-      `Salvar ${items.length} item(ns) na aba Itens_NFCe da planilha`;
-    document.getElementById('nfce-items-summary-label').textContent =
-      `Ver ${items.length} item(ns) lido(s) do cupom ▾`;
-    const sumItems = items.reduce((s, it) => s + Number(it.totalPrice || 0), 0);
-    const checkParts = [`Soma: ${formatBRL(sumItems)}`];
-    if (nfceCtx.discountTotal > 0) checkParts.push(`Desc.: -${formatBRL(nfceCtx.discountTotal)}`);
-    document.getElementById('nfce-items-sum-check').textContent = checkParts.join(' • ');
-    document.getElementById('nfce-items-preview-list').innerHTML = items.map(it => {
-      const qtyStr = Number(it.qty || 0).toLocaleString('pt-BR', { maximumFractionDigits: 3 });
-      return `
-        <div class="px-2.5 py-1.5 flex items-center justify-between gap-2">
-          <div class="min-w-0">
-            <div class="font-semibold text-slate-800 truncate">${escapeHtml(it.name)}</div>
-            <div class="text-[10px] text-slate-500">${it.code ? `Cód. ${escapeHtml(it.code)} • ` : ''}${qtyStr} ${escapeHtml(it.unit)} × ${formatBRL(it.unitPrice)}</div>
-          </div>
-          <div class="font-bold text-slate-900 shrink-0">${formatBRL(it.totalPrice)}</div>
-        </div>`;
-    }).join('');
-  } else {
-    itemsWrap.classList.add('hidden');
-  }
-
-  document.getElementById('modal-nfce-review').classList.remove('hidden');
-  lucide.createIcons();
-}
-
-function closeNfceReviewModal() {
-  document.getElementById('modal-nfce-review').classList.add('hidden');
-}
-
-function rescanNfce() {
-  closeNfceReviewModal();
-  openNfceScanner();
-}
-
-function selectNfcePay(code) {
-  nfceSelectedPay = code;
-  document.querySelectorAll('.nfce-pay-btn').forEach(btn => {
-    const active = btn.dataset.pay === code;
-    btn.className = active
-      ? 'nfce-pay-btn py-2 px-1 rounded-xl border border-brand-600 bg-brand-600 text-white text-[11px] font-bold shadow-xs transition-all'
-      : 'nfce-pay-btn py-2 px-1 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 text-[11px] font-bold transition-all';
-  });
-  const isCard = code === 'CC' || code === 'PC';
-  document.getElementById('nfce-card-wrap').classList.toggle('hidden', !isCard);
-  document.getElementById('nfce-inst-wrap').classList.toggle('hidden', code !== 'PC');
-  updateNfceCardHint();
-}
-
-function updateNfceCardHint() {
-  const hint = document.getElementById('nfce-card-hint');
-  if (!hint || (nfceSelectedPay !== 'CC' && nfceSelectedPay !== 'PC')) return;
-  const cardId = document.getElementById('nfce-card-select').value;
-  const card = appState.cards.find(c => c.id === cardId);
-  if (!card) {
-    hint.textContent = 'Cadastre um cartão em Configurações para lançar no crédito.';
-    return;
-  }
-  const pDate = document.getElementById('nfce-date').value || getTodayStr();
-  const invMonth = computeCardInvoiceMonth(card, pDate);
-  let extra = '';
-  if (nfceSelectedPay === 'PC') {
-    const amt = parseFloat(document.getElementById('nfce-amount').value || '0') || 0;
-    const n = Math.max(2, parseInt(document.getElementById('nfce-installments').value || '2', 10));
-    if (amt > 0) extra = ` • ${n}× de ~${formatBRL(amt / n)}`;
-  }
-  hint.textContent = `Cai na fatura de ${monthLabel(invMonth)} (venc. dia ${card.dueDay} • fecha dia ${card.closeDay})${extra}.`;
-}
-
-async function saveNfceExpense(e) {
-  e.preventDefault();
-  if (!currentUser) return;
-  const amount = parseFloat(document.getElementById('nfce-amount').value);
-  const pDate = document.getElementById('nfce-date').value || getTodayStr();
-  const desc = (document.getElementById('nfce-desc').value || '').trim();
-  const group = document.getElementById('nfce-group').value;
-  const [code, subgroup] = (document.getElementById('nfce-sub').value || '').split('|');
-  const isCard = nfceSelectedPay === 'CC' || nfceSelectedPay === 'PC';
-  const saveItemsChk = document.getElementById('nfce-save-items-chk');
-  const shouldSaveItems = Boolean(saveItemsChk && saveItemsChk.checked && nfceCtx && nfceCtx.items.length > 0 && appState.scriptUrl);
-
-  if (!amount || amount <= 0) return showToast('Informe um valor válido.', 'error');
-
-  const nfceMetaFields = nfceCtx ? {
-    nfceKey: nfceCtx.accessKey || '',
-    nfceCnpj: nfceCtx.cnpj || '',
-    nfceNumber: nfceCtx.number || '',
-    nfceItemsCount: nfceCtx.items.length || nfceCtx.itemsCount || 0,
-    nfceGross: nfceCtx.grossAmount,
-    nfceDiscount: nfceCtx.discountTotal || 0,
-    nfceTaxes: nfceCtx.taxesTotal || 0,
-    nfcePaymentText: nfceCtx.paymentText || ''
-  } : {};
-
-  let primaryTxId = '';
-
-  if (isCard) {
-    const cardId = document.getElementById('nfce-card-select').value;
-    const card = appState.cards.find(c => c.id === cardId);
-    if (!card) return showToast('Cadastre um cartão em Configurações primeiro.', 'error');
-
-    const totalInst = nfceSelectedPay === 'PC'
-      ? Math.max(2, Math.min(24, parseInt(document.getElementById('nfce-installments').value || '2', 10)))
-      : 1;
-    const firstMonth = computeCardInvoiceMonth(card, pDate);
-    const seriesId = totalInst > 1 ? 'nfce_cc_' + Date.now() : null;
-    const { baseCents, remainderCents } = splitCents(amount, totalInst);
-
-    for (let p = 1; p <= totalInst; p++) {
-      const m = addMonths(firstMonth, p - 1);
-      const dt = makeDateInMonth(m, card.dueDay);
-      const cents = p === totalInst ? baseCents + remainderCents : baseCents;
-      const id = `tx_nfce_${Date.now()}_${p}_${Math.random().toString(36).slice(2, 5)}`;
-      if (p === 1) primaryTxId = id;
-      appState.transactions.unshift({
-        id,
-        date: dt,
-        dueDay: card.dueDay,
-        purchaseDate: pDate,
-        userId: currentUser.id,
-        userName: currentUser.name,
-        type: 'expense',
-        code, group, subgroup,
-        payment: totalInst > 1 ? 'PC' : 'CC',
-        cardId: card.id,
-        amount: Number((cents / 100).toFixed(2)),
-        installmentCurrent: p,
-        installmentTotal: totalInst,
-        description: desc,
-        seriesId,
-        status: 'confirmed',
-        paid: false,
-        paidAmount: 0,
-        ...nfceMetaFields
-      });
+  function parseBrNumber(val) {
+    if (typeof val === 'number') return isNaN(val) ? 0 : val;
+    var s = String(val || '').trim().replace(/R\$/gi, '').replace(/\s+/g, '');
+    if (!s) return 0;
+    if (s.indexOf(',') > -1 && s.indexOf('.') > -1) {
+      s = s.replace(/\./g, '').replace(',', '.');
+    } else if (s.indexOf(',') > -1) {
+      s = s.replace(',', '.');
     }
-  } else {
-    primaryTxId = `tx_nfce_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`;
-    appState.transactions.unshift({
-      id: primaryTxId,
-      date: pDate,
-      dueDay: parseInt(pDate.slice(8, 10), 10) || 1,
-      purchaseDate: pDate,
-      userId: currentUser.id,
-      userName: currentUser.name,
-      type: 'expense',
-      code, group, subgroup,
-      payment: nfceSelectedPay,
-      amount: Number(amount.toFixed(2)),
-      description: desc,
-      isRecurring: false,
-      seriesId: null,
-      postMode: 'auto',
-      status: 'confirmed',
-      ...nfceMetaFields
-    });
+    var n = Number(s);
+    return isNaN(n) ? 0 : n;
   }
 
-  // Salva preferência de categoria/pagamento para este CNPJ
-  if (nfceCtx && nfceCtx.cnpjDigits && document.getElementById('nfce-remember-cnpj').checked) {
-    if (!appState.nfceMemory || typeof appState.nfceMemory !== 'object') appState.nfceMemory = {};
-    appState.nfceMemory[nfceCtx.cnpjDigits] = {
-      group,
-      code,
-      payment: nfceSelectedPay,
-      cardId: isCard ? document.getElementById('nfce-card-select').value : ''
+  function formatCnpj(d) {
+    var s = onlyDigits(d);
+    if (s.length !== 14) return d || '';
+    return s.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, '$1.$2.$3/$4-$5');
+  }
+
+  function toIsoDate(y, m, d) {
+    var mm = String(m).padStart(2, '0');
+    var dd = String(d).padStart(2, '0');
+    return y + '-' + mm + '-' + dd;
+  }
+
+  /* ---------------------- Chave de Acesso 44 dígitos ---------------------- */
+  function parseAccessKey(key) {
+    var k = onlyDigits(key);
+    if (k.length !== 44) return null;
+    var ufCode = k.slice(0, 2);
+    var aamm = k.slice(2, 6);
+    var cnpj = k.slice(6, 20);
+    var model = k.slice(20, 22);
+    var series = String(Number(k.slice(22, 25)));
+    var number = String(Number(k.slice(25, 34)));
+    var year = '20' + aamm.slice(0, 2);
+    var month = aamm.slice(2, 4);
+    var kind = model === '66' ? 'nf3e' : (model === '65' ? 'nfce' : 'nfe');
+    return {
+      accessKey: k,
+      uf: UF_CODES[ufCode] || ufCode,
+      yearMonth: year + '-' + month,
+      cnpj: formatCnpj(cnpj),
+      model: model,
+      kind: kind,
+      series: series,
+      number: number
     };
   }
 
-  saveState(true);
-  closeNfceReviewModal();
+  function extractKeyFromUrl(url) {
+    var s = String(url || '');
+    var mParam = s.match(/[?&](?:chNFe|chave|p)=([^&#]+)/i);
+    if (mParam) {
+      var decoded = decodeURIComponent(mParam[1]);
+      var first = decoded.split('|')[0];
+      var d = onlyDigits(first);
+      if (d.length === 44) return d;
+    }
+    var mAny = s.match(/(\d{44})/);
+    return mAny ? mAny[1] : '';
+  }
 
-  if (shouldSaveItems) {
-    try {
-      const itemRes = await fetch(appState.scriptUrl, {
-        method: 'POST',
-        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        body: JSON.stringify({
-          action: 'save_nfce_items',
-          txId: primaryTxId,
-          accessKey: nfceCtx.accessKey,
-          purchaseDate: pDate,
-          emitterName: desc,
-          cnpj: nfceCtx.cnpj,
-          number: nfceCtx.number,
-          group,
-          subgroup,
-          userName: currentUser.name,
-          items: nfceCtx.items
-        })
+  /* ------------------------- PIX EMV BR Code (TLV) ------------------------ */
+  function crc16ccitt(str) {
+    var crc = 0xFFFF;
+    for (var i = 0; i < str.length; i++) {
+      crc ^= (str.charCodeAt(i) << 8);
+      for (var j = 0; j < 8; j++) {
+        if ((crc & 0x8000) !== 0) {
+          crc = ((crc << 1) ^ 0x1021) & 0xFFFF;
+        } else {
+          crc = (crc << 1) & 0xFFFF;
+        }
+      }
+    }
+    return crc.toString(16).toUpperCase().padStart(4, '0');
+  }
+
+  function parseEmvTlv(payload) {
+    var map = {};
+    var idx = 0;
+    while (idx + 4 <= payload.length) {
+      var id = payload.slice(idx, idx + 2);
+      var len = parseInt(payload.slice(idx + 2, idx + 4), 10);
+      if (isNaN(len) || idx + 4 + len > payload.length) break;
+      map[id] = payload.slice(idx + 4, idx + 4 + len);
+      idx += 4 + len;
+    }
+    return map;
+  }
+
+  function parsePixPayload(raw) {
+    var str = String(raw || '').trim();
+    if (!str.startsWith('000201')) return null;
+
+    var crcValid = null;
+    if (str.length > 8 && str.slice(-8, -4) === '6304') {
+      var body = str.slice(0, -4);
+      var expected = crc16ccitt(body);
+      var got = str.slice(-4).toUpperCase();
+      crcValid = (expected === got);
+    }
+
+    var root = parseEmvTlv(str);
+    var mai = root['26'] ? parseEmvTlv(root['26']) : {};
+    var add = root['62'] ? parseEmvTlv(root['62']) : {};
+    var amount = root['54'] ? parseFloat(root['54']) : 0;
+
+    return {
+      kind: 'pix',
+      merchantName: root['59'] || 'Recebedor PIX',
+      merchantCity: root['60'] || '',
+      amount: isNaN(amount) ? 0 : amount,
+      pixKey: mai['01'] || '',
+      pixUrl: mai['25'] || '',
+      description: mai['02'] || '',
+      txid: add['05'] || '',
+      isDynamic: Boolean(mai['25']),
+      crcValid: crcValid,
+      raw: str
+    };
+  }
+
+  /* ----------------------- Boletos FEBRABAN (2025+) ----------------------- */
+  function febrabanFactorToDate(factor) {
+    var f = parseInt(factor, 10);
+    if (!f || f < 1000) return '';
+
+    var oldBase = Date.UTC(1997, 9, 7);   // 07/10/1997
+    var resetBase = Date.UTC(2025, 1, 22); // 22/02/2025 -> fator 1000
+    var msDay = 86400000;
+
+    var candidateNew = new Date(resetBase + (f - 1000) * msDay);
+    var candidateOld = new Date(oldBase + f * msDay);
+    var nowMs = Date.now();
+
+    // Escolhe o ciclo mais plausível em relação à data atual (regra pós-reset fev/2025)
+    var diffNew = Math.abs(candidateNew.getTime() - nowMs);
+    var diffOld = Math.abs(candidateOld.getTime() - nowMs);
+    var chosen = (candidateNew.getUTCFullYear() >= 2025 && diffNew <= diffOld) ? candidateNew : candidateOld;
+
+    return toIsoDate(chosen.getUTCFullYear(), chosen.getUTCMonth() + 1, chosen.getUTCDate());
+  }
+
+  function parseBoletoBank(raw) {
+    var d = onlyDigits(raw);
+    var barcode = '';
+    if (d.length === 47) {
+      // Converte linha digitável bancária -> código de barras 44 dígitos
+      barcode =
+        d.slice(0, 4) +
+        d.slice(32, 33) +
+        d.slice(33, 47) +
+        d.slice(4, 9) +
+        d.slice(10, 20) +
+        d.slice(21, 31);
+    } else if (d.length === 44 && !d.startsWith('8')) {
+      barcode = d;
+    } else {
+      return null;
+    }
+
+    var bankCode = barcode.slice(0, 3);
+    var factor = barcode.slice(5, 9);
+    var rawValue = barcode.slice(9, 19);
+    var amount = parseInt(rawValue, 10) / 100;
+    var dueDate = febrabanFactorToDate(factor);
+
+    return {
+      kind: 'boleto_bank',
+      bankCode: bankCode,
+      bankName: BANK_NAMES[bankCode] || ('Banco ' + bankCode),
+      dueDate: dueDate,
+      amount: isNaN(amount) ? 0 : amount,
+      barcode: barcode,
+      linhaDigitavel: d
+    };
+  }
+
+  function parseBoletoConcessionaria(raw) {
+    var d = onlyDigits(raw);
+    var barcode = '';
+    if (d.length === 48 && d.startsWith('8')) {
+      barcode = d.slice(0, 11) + d.slice(12, 23) + d.slice(24, 35) + d.slice(36, 47);
+    } else if (d.length === 44 && d.startsWith('8')) {
+      barcode = d;
+    } else {
+      return null;
+    }
+
+    var segmentId = barcode.slice(1, 2);
+    var valueType = barcode.slice(2, 3); // 6 ou 7 = valor efetivo; 8 ou 9 = referência
+    var isRealValue = (valueType === '6' || valueType === '7');
+    var amount = isRealValue ? (parseInt(barcode.slice(4, 15), 10) / 100) : 0;
+    var seg = CONCESSIONARIA_SEGMENTS[segmentId] || { label: 'Conta / Concessionária', codeHint: 'P4' };
+
+    return {
+      kind: 'boleto_concessionaria',
+      segmentId: segmentId,
+      segmentLabel: seg.label,
+      categoryHint: seg.codeHint,
+      isRealValue: isRealValue,
+      amount: isNaN(amount) ? 0 : amount,
+      barcode: barcode,
+      linhaDigitavel: d,
+      dueDate: ''
+    };
+  }
+
+  /* ----------------------- Detector Unificado ----------------------------- */
+  function detectCodeType(raw) {
+    var text = String(raw || '').trim();
+    if (!text) return { type: 'unknown', raw: text };
+
+    // 1. HTML colado manualmente
+    if (/<html|<table|tabResult|txtTit|nf3e/i.test(text) && text.indexOf('<') > -1) {
+      var isNf3eHtml = /nf3e|energia\s+el[eé]trica|kwh/i.test(text);
+      return { type: isNf3eHtml ? 'nf3e_html' : 'nfce_html', raw: text };
+    }
+
+    // 2. PIX EMV BR Code
+    if (text.startsWith('000201')) {
+      return { type: 'pix', parsed: parsePixPayload(text), raw: text };
+    }
+
+    // 3. URL SEFAZ NFC-e / NF3e
+    if (/^https?:\/\//i.test(text)) {
+      var key = extractKeyFromUrl(text);
+      var keyInfo = key ? parseAccessKey(key) : null;
+      var isNf3e = /nf3e/i.test(text) || (keyInfo && keyInfo.model === '66');
+      return {
+        type: isNf3e ? 'nf3e_url' : 'nfce_url',
+        url: text,
+        key: key,
+        keyInfo: keyInfo,
+        raw: text
+      };
+    }
+
+    // 4. Dígitos (Boletos ou Chave de Acesso 44 dígitos)
+    var digits = onlyDigits(text);
+    if (digits.length === 48 && digits.startsWith('8')) {
+      return { type: 'boleto_concessionaria', parsed: parseBoletoConcessionaria(digits), raw: text };
+    }
+    if (digits.length === 47) {
+      return { type: 'boleto_bank', parsed: parseBoletoBank(digits), raw: text };
+    }
+    if (digits.length === 44) {
+      // Verifica se é chave fiscal (UF válida + modelo 55/65/66) ou código de barras boleto
+      var ufPrefix = digits.slice(0, 2);
+      var model = digits.slice(20, 22);
+      if (digits.startsWith('8')) {
+        return { type: 'boleto_concessionaria', parsed: parseBoletoConcessionaria(digits), raw: text };
+      }
+      if (UF_CODES[ufPrefix] && (model === '65' || model === '66' || model === '55')) {
+        return { type: 'access_key_44', keyInfo: parseAccessKey(digits), raw: text };
+      }
+      return { type: 'boleto_bank', parsed: parseBoletoBank(digits), raw: text };
+    }
+
+    return { type: 'unknown', raw: text };
+  }
+
+  /* ------------------ Parser HTML Client-Side (NFC-e / NF3e) -------------- */
+  function parseFiscalHtml(html, sourceUrl) {
+    var parser = new DOMParser();
+    var doc = parser.parseFromString(String(html || ''), 'text/html');
+    var bodyText = (doc.body ? doc.body.textContent : String(html || '')).replace(/\s+/g, ' ').trim();
+
+    var urlKey = extractKeyFromUrl(sourceUrl || '');
+    var keyMatch = bodyText.replace(/\s+/g, '').match(/(\d{44})/);
+    var accessKey = urlKey || (keyMatch ? keyMatch[1] : '');
+    var keyInfo = accessKey ? parseAccessKey(accessKey) : null;
+
+    var isNf3e = /nf3e/i.test(sourceUrl || '') ||
+      (keyInfo && keyInfo.model === '66') ||
+      /nota\s+fiscal\s+de\s+energia\s+el[eé]trica/i.test(bodyText);
+
+    // Emitente
+    var issuerEl = doc.querySelector('#u20, .txtTopo, [class*="emitente"] strong, .nomeEmitente');
+    var issuerName = issuerEl ? issuerEl.textContent.replace(/\s+/g, ' ').trim() : '';
+
+    // CNPJ
+    var cnpjMatch = bodyText.match(/(\d{2}\.\d{3}\.\d{3}\/\d{4}-\d{2})/);
+    var cnpj = cnpjMatch ? cnpjMatch[1] : (keyInfo ? keyInfo.cnpj : '');
+
+    // Número da nota
+    var numMatch = bodyText.match(/N[úu]mero[:\s]+(\d+)/i);
+    var number = numMatch ? numMatch[1] : (keyInfo ? keyInfo.number : '');
+
+    // Datas
+    var emMatch = bodyText.match(/Emiss[ãa]o[:\s]+(\d{2})\/(\d{2})\/(\d{4})/i) ||
+                  bodyText.match(/(\d{2})\/(\d{2})\/(\d{4})/);
+    var emissionDate = emMatch ? toIsoDate(emMatch[3], emMatch[2], emMatch[1]) : '';
+
+    var dueMatch = bodyText.match(/Vencimento[:\s]+(\d{2})\/(\d{2})\/(\d{4})/i);
+    var dueDate = dueMatch ? toIsoDate(dueMatch[3], dueMatch[2], dueMatch[1]) : '';
+
+    // Valor Total
+    var totalEl = doc.querySelector('.totalNumb.txtMax, #linhaTotal .totalNumb, .txtMax');
+    var total = 0;
+    if (totalEl) {
+      total = parseBrNumber(totalEl.textContent);
+    }
+    if (!total) {
+      var totMatch = bodyText.match(/(?:Valor\s*(?:a\s*pagar|total)\s*R?\$?|Total\s*a\s*pagar\s*R?\$?)[:\s]*(\d{1,3}(?:\.\d{3})*,\d{2})/i);
+      if (totMatch) total = parseBrNumber(totMatch[1]);
+    }
+
+    // Itens NFC-e
+    var items = [];
+    if (!isNf3e) {
+      var rows = doc.querySelectorAll('#tabResult tr, table.table tr');
+      rows.forEach(function (tr) {
+        var titleEl = tr.querySelector('.txtTit, .txtTit2');
+        if (!titleEl) return;
+
+        var desc = titleEl.textContent.replace(/\s+/g, ' ').trim();
+        var codeEl = tr.querySelector('.RCod');
+        var codeText = codeEl ? codeEl.textContent : tr.textContent;
+        var codeM = codeText.match(/C[óo]digo:\s*([A-Za-z0-9\-]+)/i);
+
+        var qtyEl = tr.querySelector('.Rqtd');
+        var qtyM = qtyEl ? qtyEl.textContent.match(/([0-9.,]+)/) : null;
+
+        var unEl = tr.querySelector('.RUN');
+        var unM = unEl ? unEl.textContent.match(/UN:\s*([A-Za-z0-9]+)/i) : null;
+
+        var vlEl = tr.querySelector('.RvlUnit');
+        var vlM = vlEl ? vlEl.textContent.match(/([0-9.,]+)/) : null;
+
+        var totEl = tr.querySelector('.valor');
+        var totPrice = totEl ? parseBrNumber(totEl.textContent) : 0;
+
+        items.push({
+          seq: items.length + 1,
+          code: codeM ? codeM[1] : '',
+          description: desc,
+          qty: qtyM ? parseBrNumber(qtyM[1]) : 1,
+          unit: unM ? unM[1].toUpperCase() : 'UN',
+          unitPrice: vlM ? parseBrNumber(vlM[1]) : (totPrice / (qtyM ? (parseBrNumber(qtyM[1]) || 1) : 1)),
+          totalPrice: totPrice
+        });
       });
-      const itemJson = await itemRes.json();
-      if (itemJson.ok) {
-        const cacheKey = nfceCtx.accessKey || primaryTxId;
-        nfceItemsCache.set(cacheKey, nfceCtx.items);
-        showToast(`Cupom salvo + ${itemJson.saved} item(ns) em Itens_NFCe!`);
-      } else {
-        showToast(`Cupom salvo, mas itens falharam: ${itemJson.error || 'erro'}`, 'error');
+
+      if (!total && items.length > 0) {
+        total = items.reduce(function (acc, it) { return acc + (Number(it.totalPrice) || 0); }, 0);
       }
-    } catch {
-      showToast('Cupom salvo! Não foi possível gravar os itens em Itens_NFCe agora.', 'info');
     }
-  } else {
-    showToast('Cupom fiscal salvo!');
-  }
 
-  if (activeTab === 'dashboard') renderDashboard();
-  if (activeTab === 'statement') renderStatement();
-  updateNotifBadge();
-}
-
-// ==================== LIMPEZA REMOTA AO EXCLUIR ====================
-async function maybeDeleteRemoteNfceItems(tx) {
-  if (!appState.scriptUrl || !tx) return;
-  if (tx.nfceKey && (appState.transactions || []).some(t => t.nfceKey === tx.nfceKey)) return;
-  const cacheKey = tx.nfceKey || tx.id;
-  nfceItemsCache.delete(cacheKey);
-  expandedNfceTxs.delete(tx.id);
-  try {
-    await fetch(appState.scriptUrl, {
-      method: 'POST',
-      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      body: JSON.stringify({
-        action: 'delete_nfce_items',
-        txId: tx.id,
-        accessKey: tx.nfceKey || ''
-      })
-    });
-  } catch {}
-}
-
-async function maybeDeleteRemoteNfceItemsBatch(removedList) {
-  if (!appState.scriptUrl || !Array.isArray(removedList) || !removedList.length) return;
-  const accessKeys = [];
-  const txIds = [];
-  removedList.forEach(t => {
-    if (!t || (!t.nfceKey && !(Number(t.nfceItemsCount || 0) > 0))) return;
-    if (t.nfceKey) {
-      const stillExists = (appState.transactions || []).some(rem => rem.nfceKey === t.nfceKey);
-      if (!stillExists && !accessKeys.includes(t.nfceKey)) {
-        accessKeys.push(t.nfceKey);
-        nfceItemsCache.delete(t.nfceKey);
+    // Campos extras NF3e
+    var extra = {};
+    if (isNf3e) {
+      var kwhMatch = bodyText.match(/(\d{1,5}(?:[.,]\d+)?)\s*kWh/i);
+      var refMatch = bodyText.match(/Refer[êe]ncia[:\s]+(\d{2}\/\d{4}|[A-Za-z]{3}\/\d{4})/i);
+      if (kwhMatch) extra.kwh = parseBrNumber(kwhMatch[1]);
+      if (refMatch) extra.reference = refMatch[1];
+      if (!issuerName) {
+        var distM = bodyText.match(/(COPEL|CELESC|ENEL|CEMIG|LIGHT|CPFL|NEOENERGIA|ENERGISA|EQUATORIAL)[^,.]*/i);
+        if (distM) issuerName = distM[0].trim();
       }
-    } else {
-      txIds.push(t.id);
-      nfceItemsCache.delete(t.id);
+      if (items.length === 0 && total > 0) {
+        items.push({
+          seq: 1,
+          code: 'NF3E',
+          description: 'Energia Elétrica' + (extra.reference ? ' (' + extra.reference + ')' : '') + (extra.kwh ? ' - ' + extra.kwh + ' kWh' : ''),
+          qty: extra.kwh || 1,
+          unit: extra.kwh ? 'KWH' : 'UN',
+          unitPrice: extra.kwh ? Number((total / extra.kwh).toFixed(4)) : total,
+          totalPrice: total
+        });
+      }
     }
-    expandedNfceTxs.delete(t.id);
-  });
-  if (!accessKeys.length && !txIds.length) return;
-  try {
-    await fetch(appState.scriptUrl, {
-      method: 'POST',
-      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      body: JSON.stringify({ action: 'delete_nfce_items', accessKeys, txIds })
-    });
-  } catch {}
-}
 
-// ==================== EXPANSÃO INLINE NO EXTRATO ====================
-function getNfceCacheKeyForTx(tx) {
-  return (tx && tx.nfceKey) ? tx.nfceKey : (tx ? tx.id : '');
-}
+    // Pagamento detectado
+    var payMethod = '';
+    if (/cart[ãa]o\s+de\s+cr[ée]dito/i.test(bodyText)) payMethod = 'CC';
+    else if (/cart[ãa]o\s+de\s+d[ée]bito/i.test(bodyText)) payMethod = 'DB';
+    else if (/\bpix\b/i.test(bodyText)) payMethod = 'PIX';
+    else if (/dinheiro/i.test(bodyText)) payMethod = 'DI';
 
-function renderNfceInlineBodyHtml(tx) {
-  const cacheKey = getNfceCacheKeyForTx(tx);
-  const cached = nfceItemsCache.get(cacheKey);
-  if (!cached) {
-    return `<div class="text-[11px] text-slate-400 py-1.5 flex items-center gap-1.5">
-      <i data-lucide="loader-2" class="w-3.5 h-3.5 animate-spin"></i> Carregando itens da planilha...
-    </div>`;
-  }
-  if (cached && cached.error) {
-    return `<div class="flex flex-wrap items-center justify-between gap-2 text-[11px] text-rose-600 py-1.5">
-      <span>${escapeHtml(cached.error)}</span>
-      <button type="button" data-txid="${escapeHtml(tx.id)}" onclick="reloadNfceItemsInline(this.dataset.txid)" class="font-bold underline">Tentar de novo</button>
-    </div>`;
-  }
-  if (!Array.isArray(cached) || !cached.length) {
-    return `<div class="text-[11px] text-slate-400 py-1.5">Nenhum item detalhado encontrado na aba Itens_NFCe.</div>`;
+    return {
+      kind: isNf3e ? 'nf3e' : 'nfce',
+      accessKey: accessKey,
+      number: number,
+      issuerName: issuerName,
+      cnpj: cnpj,
+      emissionDate: emissionDate,
+      dueDate: dueDate,
+      total: Number(total.toFixed(2)),
+      paymentMethod: payMethod,
+      items: items,
+      extra: extra,
+      sourceUrl: sourceUrl || ''
+    };
   }
 
-  const rowsHtml = cached.map(it => {
-    const qtyStr = Number(it.qty || 0).toLocaleString('pt-BR', { maximumFractionDigits: 3 });
-    return `
-      <tr class="border-t border-slate-100 text-[11px]">
-        <td class="py-1.5 pr-2 text-slate-800">
-          <div class="font-semibold leading-tight">${escapeHtml(it.name)}</div>
-          ${it.code ? `<span class="text-[9px] text-slate-400">Cód. ${escapeHtml(it.code)}</span>` : ''}
-        </td>
-        <td class="py-1.5 px-2 text-right text-slate-500 whitespace-nowrap">${qtyStr} ${escapeHtml(it.unit)} × ${formatBRL(it.unitPrice)}</td>
-        <td class="py-1.5 pl-2 text-right font-bold text-slate-800 whitespace-nowrap">${formatBRL(it.totalPrice)}</td>
-      </tr>`;
-  }).join('');
+  /* ------------------ Sugestão Inteligente de Categoria ------------------- */
+  function suggestCategory(text, categories) {
+    var hay = String(text || '').toLowerCase();
+    var rules = [
+      { re: /muffato|condor|atacad|assai|assaí|tozetto|supermerc|mercado|mercearia|pão|hortifruti|frutaria|açougue/i, code: 'A1' },
+      { re: /restaurante|lanche|padaria|café|pizz|churrasc|esfirr|ifood|burger|sorvet|macarrao|sabor/i, code: 'A4' },
+      { re: /copel|energia|luz|enel|cemig|celesc|cpfl|energisa|equatorial|nf3e/i, code: 'M3' },
+      { re: /sanepar|sabesp|água|agua|saneamento|copasa|corsan/i, code: 'M5' },
+      { re: /claro|vivo|tim|ligga|oi\b|internet|netflix|spotify|apple|prime|disney|tv/i, code: 'M12' },
+      { re: /farmac|farmác|raia|drogasil|nissei|panvel|pacheco|medicament|pharma/i, code: 'S2' },
+      { re: /posto|shell|ipiranga|petrobras|combust|gasolin|etanol|diesel/i, code: 'T1' },
+      { re: /uber|99pop|estacionamento|pedágio|pedagio/i, code: 'T4' },
+      { re: /oficina|mecanic|auto\s*peças|unidas|lavagem|óleo|oleo|pneu/i, code: 'T6' },
+      { re: /pet|vet|ração|racao|wulfvet/i, code: 'P4' }
+    ];
 
-  const footParts = [];
-  if (tx.nfceGross != null && Number(tx.nfceDiscount || 0) > 0) footParts.push(`Subtotal: ${formatBRL(tx.nfceGross)}`);
-  if (Number(tx.nfceDiscount || 0) > 0) footParts.push(`<span class="text-emerald-700 font-semibold">Desconto: -${formatBRL(tx.nfceDiscount)}</span>`);
-  footParts.push(`<strong class="text-slate-800">Pago: ${formatBRL(tx.amount)}</strong>`);
-  if (Number(tx.nfceTaxes || 0) > 0) footParts.push(`Tributos aprox.: ${formatBRL(tx.nfceTaxes)}`);
+    var targetCode = '';
+    for (var i = 0; i < rules.length; i++) {
+      if (rules[i].re.test(hay)) {
+        targetCode = rules[i].code;
+        break;
+      }
+    }
+    if (!targetCode || !Array.isArray(categories)) return null;
 
-  return `
-    <div class="overflow-x-auto">
-      <table class="w-full border-collapse">
-        <thead>
-          <tr class="text-[10px] uppercase tracking-wide text-slate-400 text-left">
-            <th class="pb-1 pr-2 font-bold">Produto</th>
-            <th class="pb-1 px-2 text-right font-bold">Qtd × Unit.</th>
-            <th class="pb-1 pl-2 text-right font-bold">Total</th>
-          </tr>
-        </thead>
-        <tbody>${rowsHtml}</tbody>
-      </table>
-    </div>
-    <div class="mt-2 pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-[10px] text-slate-500">
-      <div class="flex flex-wrap items-center gap-x-2 gap-y-0.5">${footParts.join(' • ')}</div>
-      <button type="button" data-txid="${escapeHtml(tx.id)}" onclick="openReceiptItemsModal(this.dataset.txid)" class="text-brand-700 font-bold hover:underline">Abrir em tela cheia</button>
-    </div>`;
-}
+    for (var g = 0; g < categories.length; g++) {
+      var grp = categories[g];
+      if (grp.type !== 'expense') continue;
+      for (var k = 0; k < grp.items.length; k++) {
+        if (grp.items[k].code === targetCode) {
+          return { group: grp.group, code: grp.items[k].code, subgroup: grp.items[k].name };
+        }
+      }
+    }
+    return null;
+  }
 
-async function toggleNfceItemsInline(txId) {
-  const tx = (appState.transactions || []).find(t => t.id === txId);
-  if (!tx) return;
-  if (expandedNfceTxs.has(txId)) expandedNfceTxs.delete(txId);
-  else expandedNfceTxs.add(txId);
+  /* ------------------- Proxy via Google Apps Script ----------------------- */
+  async function fetchViaBackend(scriptUrl, url) {
+    if (!scriptUrl) {
+      return { ok: false, error: 'Conecte o Google Sheets (Code.gs v4) nas Configurações para consultar NFC-e/NF3e automaticamente, ou cole o HTML da nota.' };
+    }
+    var endpoint = scriptUrl + (scriptUrl.indexOf('?') > -1 ? '&' : '?') +
+      'action=nfce&url=' + encodeURIComponent(url);
+    var res = await fetch(endpoint, { method: 'GET' });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    var json = await res.json();
+    if (json.html && !json.blocked) {
+      var clientParsed = parseFiscalHtml(json.html, url);
+      // Mescla com o resultado do servidor caso algum campo esteja mais completo lá
+      if (clientParsed.items.length === 0 && json.parsed && Array.isArray(json.parsed.items)) {
+        clientParsed.items = json.parsed.items;
+      }
+      if (!clientParsed.total && json.parsed && json.parsed.total) clientParsed.total = json.parsed.total;
+      if (!clientParsed.issuerName && json.parsed && json.parsed.issuerName) clientParsed.issuerName = json.parsed.issuerName;
+      if (!clientParsed.emissionDate && json.parsed && json.parsed.emissionDate) clientParsed.emissionDate = json.parsed.emissionDate;
+      if (!clientParsed.accessKey && json.parsed && json.parsed.accessKey) clientParsed.accessKey = json.parsed.accessKey;
+      json.parsed = clientParsed;
+    }
+    return json;
+  }
 
-  const isOpen = expandedNfceTxs.has(txId);
-  const panel = document.getElementById(`nfce-panel-${txId}`);
-  const chev = document.getElementById(`nfce-chev-${txId}`);
-  if (chev) chev.classList.toggle('is-open', isOpen);
-  if (!panel) return;
-  panel.classList.toggle('hidden', !isOpen);
+  /* --------------------- Wrapper de Câmera html5-qrcode ------------------- */
+  var _scannerInstance = null;
+  var _isRunning = false;
 
-  if (isOpen) {
-    const cacheKey = getNfceCacheKeyForTx(tx);
-    if (Array.isArray(nfceItemsCache.get(cacheKey))) {
-      panel.innerHTML = renderNfceInlineBodyHtml(tx);
-    } else {
-      await reloadNfceItemsInline(txId);
+  async function startCamera(elementId, onDecoded, onError) {
+    if (!global.Html5Qrcode) {
+      throw new Error('Biblioteca de câmera indisponível offline. Use a opção de colar código ou enviar imagem.');
+    }
+    await stopCamera();
+
+    _scannerInstance = new global.Html5Qrcode(elementId, { verbose: false });
+    var config = {
+      fps: 10,
+      qrbox: function (vw, vh) {
+        var w = Math.floor(Math.min(vw, vh) * 0.78);
+        return { width: Math.max(200, w), height: Math.max(150, Math.floor(w * 0.68)) };
+      },
+      aspectRatio: 1.3333
+    };
+
+    try {
+      await _scannerInstance.start(
+        { facingMode: 'environment' },
+        config,
+        function (decodedText) {
+          if (typeof onDecoded === 'function') onDecoded(decodedText);
+        },
+        function () {
+          // Ignora ruído frame a frame
+        }
+      );
+      _isRunning = true;
+    } catch (err) {
+      _isRunning = false;
+      if (typeof onError === 'function') onError(err);
+      throw err;
     }
   }
-}
 
-async function reloadNfceItemsInline(txId) {
-  const tx = (appState.transactions || []).find(t => t.id === txId);
-  const panel = document.getElementById(`nfce-panel-${txId}`);
-  if (!tx || !panel) return;
-  if (!appState.scriptUrl) {
-    panel.innerHTML = '<div class="text-[11px] text-amber-700 py-1.5">Conecte o Google Sheets em Configurações para carregar os itens.</div>';
-    return;
-  }
-  const cacheKey = getNfceCacheKeyForTx(tx);
-  nfceItemsCache.delete(cacheKey);
-  panel.innerHTML = renderNfceInlineBodyHtml(tx);
-  lucide.createIcons();
-  try {
-    const qs = new URLSearchParams({ action: 'nfce_items', txId: tx.id, accessKey: tx.nfceKey || '' });
-    const j = await (await fetch(`${appState.scriptUrl}?${qs}`)).json();
-    nfceItemsCache.set(cacheKey, j.ok ? (j.items || []) : { error: j.error || 'Erro ao buscar itens.' });
-  } catch {
-    nfceItemsCache.set(cacheKey, { error: 'Falha de conexão ao carregar itens.' });
-  }
-  const livePanel = document.getElementById(`nfce-panel-${txId}`);
-  if (livePanel) livePanel.innerHTML = renderNfceInlineBodyHtml(tx);
-}
-
-// ==================== MODAL: ITENS NFC-e & HISTÓRICO DE PREÇOS ====================
-async function openReceiptItemsModal(txId) {
-  const tx = (appState.transactions || []).find(t => t.id === txId);
-  if (!tx) return;
-  if (!appState.scriptUrl) return showToast('Conecte o Google Sheets para consultar os itens.', 'error');
-  document.getElementById('nfce-items-modal-title').textContent = `Itens — ${tx.description}`;
-  document.getElementById('nfce-items-search-bar').classList.add('hidden');
-  document.getElementById('nfce-items-stats').classList.add('hidden');
-  document.getElementById('nfce-items-modal-body').innerHTML = '<div class="p-6 text-center text-slate-400">Buscando itens na planilha...</div>';
-  document.getElementById('modal-nfce-items').classList.remove('hidden');
-  lucide.createIcons();
-
-  try {
-    const qs = new URLSearchParams({ action: 'nfce_items', txId: tx.id, accessKey: tx.nfceKey || '' });
-    const j = await (await fetch(`${appState.scriptUrl}?${qs}`)).json();
-    if (j.ok) nfceItemsCache.set(getNfceCacheKeyForTx(tx), j.items || []);
-    renderNfceItemsTable(j, true);
-  } catch {
-    document.getElementById('nfce-items-modal-body').innerHTML = '<div class="p-6 text-center text-rose-600">Erro ao carregar itens da planilha.</div>';
-  }
-}
-
-function openNfceItemsSearchModal() {
-  if (!appState.scriptUrl) return showToast('Conecte o Google Sheets para consultar Itens_NFCe.', 'error');
-  document.getElementById('nfce-items-modal-title').textContent = 'Itens NFC-e & Histórico de Preços';
-  document.getElementById('nfce-items-search-bar').classList.remove('hidden');
-  document.getElementById('nfce-items-month').value = '';
-  document.getElementById('nfce-items-q').value = '';
-  document.getElementById('modal-nfce-items').classList.remove('hidden');
-  lucide.createIcons();
-  searchNfceItems();
-}
-
-function closeNfceItemsModal() {
-  document.getElementById('modal-nfce-items').classList.add('hidden');
-}
-
-async function searchNfceItems() {
-  const q = (document.getElementById('nfce-items-q').value || '').trim();
-  const month = (document.getElementById('nfce-items-month').value || '').trim();
-  document.getElementById('nfce-items-modal-body').innerHTML = '<div class="p-6 text-center text-slate-400">Consultando Itens_NFCe...</div>';
-  try {
-    const qs = new URLSearchParams({ action: 'nfce_items', q, month, limit: '500' });
-    const j = await (await fetch(`${appState.scriptUrl}?${qs}`)).json();
-    renderNfceItemsTable(j, false);
-  } catch {
-    document.getElementById('nfce-items-modal-body').innerHTML = '<div class="p-6 text-center text-rose-600">Erro ao consultar Itens_NFCe. Verifique se o Code.gs v4 foi implantado.</div>';
-  }
-}
-
-function renderNfceItemsTable(res, singleReceipt) {
-  const body = document.getElementById('nfce-items-modal-body');
-  const statsWrap = document.getElementById('nfce-items-stats');
-  if (!res || !res.ok) {
-    statsWrap.classList.add('hidden');
-    body.innerHTML = `<div class="p-6 text-center text-rose-600">${escapeHtml((res && res.error) || 'Resposta inválida.')}</div>`;
-    return;
-  }
-  const items = res.items || [];
-  if (!items.length) {
-    statsWrap.classList.add('hidden');
-    body.innerHTML = '<div class="p-6 text-center text-slate-400">Nenhum item encontrado na aba Itens_NFCe.</div>';
-    return;
+  async function stopCamera() {
+    if (_scannerInstance && _isRunning) {
+      try {
+        await _scannerInstance.stop();
+      } catch (e) {}
+    }
+    if (_scannerInstance) {
+      try {
+        _scannerInstance.clear();
+      } catch (e) {}
+      _scannerInstance = null;
+    }
+    _isRunning = false;
   }
 
-  if (!singleReceipt && res.stats) {
-    statsWrap.classList.remove('hidden');
-    document.getElementById('nfce-stat-count').textContent = res.stats.count;
-    document.getElementById('nfce-stat-min').textContent = formatBRL(res.stats.minUnit);
-    document.getElementById('nfce-stat-max').textContent = formatBRL(res.stats.maxUnit);
-    document.getElementById('nfce-stat-avg').textContent = formatBRL(res.stats.avgUnit);
-  } else {
-    statsWrap.classList.add('hidden');
+  async function scanImageFile(file, tempElementId) {
+    if (!global.Html5Qrcode) {
+      throw new Error('Leitor indisponível offline.');
+    }
+    var temp = new global.Html5Qrcode(tempElementId || 'qrFileRegion', { verbose: false });
+    try {
+      var decoded = await temp.scanFile(file, false);
+      return decoded;
+    } finally {
+      try { temp.clear(); } catch (e) {}
+    }
   }
 
-  const rowsHtml = items.map(it => {
-    const qtyStr = Number(it.qty || 0).toLocaleString('pt-BR', { maximumFractionDigits: 3 });
-    return `
-      <tr class="border-t border-slate-100 hover:bg-slate-50">
-        ${singleReceipt ? '' : `<td class="px-3 py-2 whitespace-nowrap text-slate-500">${escapeHtml(it.purchaseDate)}</td><td class="px-3 py-2 max-w-[140px] truncate text-slate-600">${escapeHtml(it.emitterName)}</td>`}
-        <td class="px-3 py-2 font-semibold text-slate-900">
-          ${escapeHtml(it.name)}
-          ${it.code ? `<span class="block text-[9px] font-normal text-slate-400">Cód. ${escapeHtml(it.code)}</span>` : ''}
-        </td>
-        <td class="px-3 py-2 whitespace-nowrap text-right text-slate-600">${qtyStr} ${escapeHtml(it.unit)}</td>
-        <td class="px-3 py-2 whitespace-nowrap text-right text-slate-600">${formatBRL(it.unitPrice)}</td>
-        <td class="px-3 py-2 whitespace-nowrap text-right font-bold text-slate-900">${formatBRL(it.totalPrice)}</td>
-      </tr>`;
-  }).join('');
-
-  body.innerHTML = `
-    <table class="w-full text-left border-collapse">
-      <thead class="bg-slate-100 text-[10px] uppercase text-slate-600 sticky top-0">
-        <tr>
-          ${singleReceipt ? '' : '<th class="px-3 py-2">Data</th><th class="px-3 py-2">Local</th>'}
-          <th class="px-3 py-2">Produto</th>
-          <th class="px-3 py-2 text-right">Qtd/Un</th>
-          <th class="px-3 py-2 text-right">Unit.</th>
-          <th class="px-3 py-2 text-right">Total</th>
-        </tr>
-      </thead>
-      <tbody>${rowsHtml}</tbody>
-    </table>`;
-}
+  global.NFCeScanner = {
+    detectCodeType: detectCodeType,
+    parseAccessKey: parseAccessKey,
+    parsePixPayload: parsePixPayload,
+    parseBoletoBank: parseBoletoBank,
+    parseBoletoConcessionaria: parseBoletoConcessionaria,
+    parseFiscalHtml: parseFiscalHtml,
+    febrabanFactorToDate: febrabanFactorToDate,
+    suggestCategory: suggestCategory,
+    fetchViaBackend: fetchViaBackend,
+    startCamera: startCamera,
+    stopCamera: stopCamera,
+    scanImageFile: scanImageFile,
+    parseBrNumber: parseBrNumber,
+    onlyDigits: onlyDigits
+  };
+})(window);

@@ -1,33 +1,65 @@
-ORCAMENTO FAMILIAR v9 — ARQUIVOS SEPARADOS (HTML / CSS / JS / APPS SCRIPT)
-===========================================================================
+================================================================================
+ORÇAMENTO FAMILIAR v9.3 — PACOTE MODULAR PWA (GITHUB PAGES + GOOGLE SHEETS)
+================================================================================
 
-Estrutura de arquivos:
-- index.html      -> Estrutura HTML limpa (sem CSS/JS inline gigantes)
-- styles.css      -> Estilos personalizados + impressao do Simulador + NFC-e
-- app.js          -> Logica principal do app (Dashboard, Faturas, Simulador, Config, Cloud Sync)
-- nfce.js         -> Leitor QR NFC-e, revisao, memoria por CNPJ, expansao inline no Extrato e busca Itens_NFCe
-- Code.gs         -> Backend Google Apps Script v4 (SEFAZ-PR com fix %7C + aba Itens_NFCe)
-- sw.js           -> Service Worker PWA (network-first para codigo; bypass para script.google.com)
-- manifest.json   -> Configuracao PWA + atalhos "Ler Cupom Fiscal" e "Novo Lancamento"
-- icon-192.png    -> Icone PWA 192x192
-- icon-512.png    -> Icone PWA 512x512
+NOTA IMPORTANTE
+Este pacote contém o código limpo, sem PINs, dados pessoais ou URL da sua
+planilha fixados no código. Ao abrir no navegador, conecte via Link Mágico
+(?api=URL_DO_EXEC) ou em Configurações > Sincronização Nuvem.
 
-Passos para atualizar:
-1) Google Apps Script:
-   - Na planilha, abra Extensoes -> Apps Script.
-   - Substitua todo o Code.gs pelo arquivo Code.gs deste pacote e salve.
-   - (Se ainda nao autorizou UrlFetchApp, selecione testarSefazPR e execute uma vez.)
-   - Clique em Implantar -> Gerenciar implantacoes -> Editar (lapis) -> Nova versao -> Implantar.
-   - Teste no navegador: <SUA_URL_EXEC>?action=ping
-     Deve retornar: {"ok":true,"version":4,"nfce":true,"nfceItems":true}
+ARQUIVOS INCLUÍDOS
+- index.html      Interface principal (5 abas: Dashboard, Lançar, Extrato,
+                  Simulador Multi-mês e Configurações)
+- styles.css      Design system responsivo, barras de ícones, acordeões e
+                  estilos de impressão (@media print)
+- app.js          Regras de negócio, PIN, Admin, faturas de cartão,
+                  pagamentos parciais (paid/paidAmount), expansão de itens
+                  NFC-e no Extrato, Demo Mode e sincronização em nuvem
+- nfce.js         Scanner QR Code / Código de Barras (html5-qrcode + fallback
+                  manual/HTML): NFC-e, NF3e, PIX (EMV BR Code) e boletos
+                  FEBRABAN (bancário + concessionária, regra fev/2025)
+- Code.gs         Backend Google Apps Script v4 com:
+                  * Fatiamento de JSON na aba 'Dados' (blocos de 40.000 chars)
+                  * Espelho tabular em 'Log_Lancamentos' (12 colunas)
+                  * Persistência de itens em 'Itens_NFCe' (17 colunas)
+                  * Proxy server-side (?action=nfce&url=...) p/ NFC-e e NF3e
+                  * Endpoints: ping, load, load_nfce_items, nfce, save,
+                    save_nfce_items, delete_nfce_items
+                  * LockService para gravações simultâneas seguras
+- sw.js           Service Worker PWA (cache 'orcamento-familiar-v9-3')
+- manifest.json   Manifesto PWA (pt-BR, standalone, ícones any e maskable)
+- icon-192.png    Ícone PWA 192x192
+- icon-512.png    Ícone PWA 512x512
+- LEIA-ME.txt     Este guia
 
-2) GitHub Pages (pasta raiz do repositorio orcamentofamiliar):
-   - Envie TODOS os arquivos deste zip (exceto este LEIA-ME.txt, opcional) para a mesma pasta raiz.
-   - Aguarde ~1 minuto para publicar.
-   - Abra o app no navegador/celular e recarregue (o sw.js atualiza o cache automaticamente para v9-2).
+COMO PUBLICAR NO GITHUB PAGES
+1. Extraia todos os arquivos diretamente na raiz do repositório GitHub Pages
+   (ex.: simeaog.github.io/orcamentofamiliar/).
+2. Faça commit/push para a branch main.
+3. No celular/PC, se já tinha uma versão antiga instalada, feche e reabra o
+   app online duas vezes para o Service Worker ativar o cache v9-3.
 
-3) Confirmacao no app:
-   - Em Configuracoes -> Testar Conexao deve exibir: "Code.gs v4 — NFC-e e Itens ativos".
-   - Ao salvar um novo cupom NFC-e com "Salvar X item(ns) na aba Itens_NFCe" marcado, a aba sera criada sozinha na planilha.
-   - No Extrato, compras com cupom mostram o selo "N item(ns)" — toque para expandir os itens ali mesmo (tanto solto quanto dentro da fatura do cartao).
-   - O botao "Itens NFC-e" no topo do Extrato pesquisa historico de precos (menor/maior/medio unitario).
+COMO ATUALIZAR O CODE.GS (MANTENDO A MESMA URL /exec)
+1. Abra sua planilha no Google Sheets > Extensões > Apps Script.
+2. Substitua o conteúdo de Code.gs pelo arquivo Code.gs deste pacote e salve.
+3. Clique em Implantar > Gerenciar implantações > ícone de lápis (Editar).
+4. Em "Versão", selecione "Nova versão" e clique em "Implantar".
+   (Isso mantém exatamente a mesma URL /exec já configurada nos aparelhos.)
+
+COMPATIBILIDADE COM A PLANILHA EXISTENTE
+- Aba 'Dados': lê tanto célula única A1 (v3) quanto múltiplas linhas fatiadas
+  A1:An (blocos de 40.000 chars) com B1 = data/hora e B2 = epoch ms.
+- Aba 'Log_Lancamentos': colunas exatas ID, Data, Usuário, Tipo, Código, Grupo,
+  Subcategoria, Pagto, Valor, Parcela, Descrição, Status.
+- Aba 'Itens_NFCe': colunas exatas Lancamento_ID, Chave_NFCe, Seq, Data_Compra,
+  Estabelecimento, CNPJ, Numero_NFCe, Grupo, Subcategoria, Usuario, Codigo_Prod,
+  Produto, Qtd, Unidade, Valor_Unit, Valor_Total, Salvo_Em.
+- Lançamentos antigos sem 'paid' ou 'paidAmount' são migrados automaticamente
+  em memória sem perda de dados.
+
+DICA SOBRE CONSULTA SEFAZ (NFC-e / NF3e)
+Alguns portais estaduais (SEFAZ) podem ocasionalmente exigir CAPTCHA ou bloquear
+requisições automatizadas do Google Apps Script. Quando isso ocorrer, o scanner
+permite colar o código/HTML da nota ou confirmar apenas os dados extraídos da
+chave de acesso de 44 dígitos.
+================================================================================
