@@ -41,13 +41,25 @@
       "short_name": "Ler NFC-e",
       "description": "Abre direto a câmera para escanear o QR Code do cupom fiscal",
       "url": "./?quick=scan",
-      "icons": [{ "src": "./icon-192.png", "sizes": "192x192", "type": "image/png" }]
+      "icons": [
+        {
+          "src": "./icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
     },
     {
       "name": "Novo Lançamento",
       "short_name": "Lançar",
       "url": "./?quick=launch",
-      "icons": [{ "src": "./icon-192.png", "sizes": "192x192", "type": "image/png" }]
+      "icons": [
+        {
+          "src": "./icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
     }
   ]
 }
